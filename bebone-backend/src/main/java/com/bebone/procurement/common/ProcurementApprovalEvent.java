@@ -23,6 +23,8 @@ public class ProcurementApprovalEvent {
     private String actorUsername;
     @Column(length = 1000)
     private String comment;
+    @Column(length = 40)
+    private String stage;
     @Column(name = "action_at", nullable = false)
     private OffsetDateTime actionAt;
 
@@ -30,6 +32,11 @@ public class ProcurementApprovalEvent {
 
     public ProcurementApprovalEvent(String documentType, Long documentId, String documentReference,
                                     String action, Long actorId, String actorUsername, String comment) {
+        this(documentType, documentId, documentReference, action, actorId, actorUsername, comment, null);
+    }
+
+    public ProcurementApprovalEvent(String documentType, Long documentId, String documentReference,
+                                    String action, Long actorId, String actorUsername, String comment, String stage) {
         this.documentType = documentType;
         this.documentId = documentId;
         this.documentReference = documentReference;
@@ -37,6 +44,7 @@ public class ProcurementApprovalEvent {
         this.actorId = actorId;
         this.actorUsername = actorUsername;
         this.comment = comment;
+        this.stage = stage;
         this.actionAt = OffsetDateTime.now(ZoneOffset.UTC);
     }
 
@@ -48,5 +56,6 @@ public class ProcurementApprovalEvent {
     public Long getActorId() { return actorId; }
     public String getActorUsername() { return actorUsername; }
     public String getComment() { return comment; }
+    public String getStage() { return stage; }
     public OffsetDateTime getActionAt() { return actionAt; }
 }
