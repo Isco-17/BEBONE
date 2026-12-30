@@ -4,8 +4,7 @@ import jakarta.persistence.*;
 import java.math.BigDecimal;
 
 @Entity
-@Table(name = "stock_count_lines", uniqueConstraints = @UniqueConstraint(
-        name = "uk_stock_count_lines_count_product", columnNames = {"stock_count_id", "product_id"}))
+@Table(name = "stock_count_lines")
 public class StockCountLine {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -22,13 +21,24 @@ public class StockCountLine {
     private BigDecimal varianceQuantity;
     @Column(name = "posted_movement_id")
     private Long postedMovementId;
+    @Column(name = "lot_id")
+    private Long lotId;
+    @Column(name = "variance_reason", length = 500)
+    private String varianceReason;
 
     protected StockCountLine() {}
 
     public StockCountLine(Long productId, BigDecimal expectedQuantity, BigDecimal countedQuantity) {
+        this(productId, expectedQuantity, countedQuantity, null, null);
+    }
+
+    public StockCountLine(Long productId, BigDecimal expectedQuantity, BigDecimal countedQuantity,
+                          Long lotId, String varianceReason) {
         this.productId = productId;
         this.expectedQuantity = expectedQuantity;
         this.countedQuantity = countedQuantity;
+        this.lotId = lotId;
+        this.varianceReason = varianceReason;
         this.varianceQuantity = countedQuantity.subtract(expectedQuantity);
     }
 
@@ -41,4 +51,6 @@ public class StockCountLine {
     public BigDecimal getCountedQuantity() { return countedQuantity; }
     public BigDecimal getVarianceQuantity() { return varianceQuantity; }
     public Long getPostedMovementId() { return postedMovementId; }
+    public Long getLotId() { return lotId; }
+    public String getVarianceReason() { return varianceReason; }
 }

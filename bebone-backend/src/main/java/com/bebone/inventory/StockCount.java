@@ -6,7 +6,7 @@ import java.time.OffsetDateTime;
 @Entity
 @Table(name = "stock_counts")
 public class StockCount {
-    public enum Status { DRAFT, SUBMITTED, POSTED, CANCELLED }
+    public enum Status { DRAFT, SUBMITTED, POSTED, CANCELLED, REJECTED }
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -31,6 +31,12 @@ public class StockCount {
     private OffsetDateTime postedAt;
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
+    @Column(name = "approval_comments", length = 1000)
+    private String approvalComments;
+    @Column(name = "rejected_by")
+    private Long rejectedBy;
+    @Column(name = "rejection_reason", length = 500)
+    private String rejectionReason;
     @OneToMany(mappedBy = "count", cascade = CascadeType.ALL, orphanRemoval = true)
     private java.util.List<StockCountLine> lines = new java.util.ArrayList<>();
 
@@ -54,10 +60,16 @@ public class StockCount {
     }
 
     public void submit() { this.status = Status.SUBMITTED; }
-    public void post(Long approvedBy) {
+    public void post(Long approvedBy, String comments) {
         this.status = Status.POSTED;
         this.approvedBy = approvedBy;
+        this.approvalComments = comments;
         this.postedAt = OffsetDateTime.now(java.time.ZoneOffset.UTC);
+    }
+    public void reject(Long rejectedBy, String reason) {
+        this.status = Status.REJECTED;
+        this.rejectedBy = rejectedBy;
+        this.rejectionReason = reason;
     }
     public void cancel() { this.status = Status.CANCELLED; }
 
@@ -71,5 +83,8 @@ public class StockCount {
     public Long getApprovedBy() { return approvedBy; }
     public OffsetDateTime getCountDate() { return countDate; }
     public OffsetDateTime getPostedAt() { return postedAt; }
+    public String getApprovalComments() { return approvalComments; }
+    public Long getRejectedBy() { return rejectedBy; }
+    public String getRejectionReason() { return rejectionReason; }
     public java.util.List<StockCountLine> getLines() { return lines; }
 }

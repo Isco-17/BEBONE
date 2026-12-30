@@ -48,6 +48,12 @@ public class StockMovement {
     private Long storageLocationId;
     @Column(length = 30)
     private String disposition;
+    @Column(name = "lot_id")
+    private Long lotId;
+    @Column(name = "source_uom_id")
+    private Long sourceUomId;
+    @Column(name = "source_quantity", precision = 18, scale = 4)
+    private BigDecimal sourceQuantity;
 
     protected StockMovement() {}
 
@@ -55,6 +61,16 @@ public class StockMovement {
                          BigDecimal quantityDelta, Long baseUomId, String sourceReference, String reason,
                          Status status, Long createdBy, Long reversalOfId, Long transferId,
                          Long storageLocationId, String disposition) {
+        this(reference, movementType, productId, warehouseId, quantityDelta, baseUomId,
+                sourceReference, reason, status, createdBy, reversalOfId, transferId,
+                storageLocationId, disposition, null, null, null);
+    }
+
+    public StockMovement(String reference, Type movementType, Long productId, Long warehouseId,
+                         BigDecimal quantityDelta, Long baseUomId, String sourceReference, String reason,
+                         Status status, Long createdBy, Long reversalOfId, Long transferId,
+                         Long storageLocationId, String disposition, Long lotId,
+                         Long sourceUomId, BigDecimal sourceQuantity) {
         this.reference = reference;
         this.movementType = movementType;
         this.productId = productId;
@@ -70,6 +86,9 @@ public class StockMovement {
         this.transferId = transferId;
         this.storageLocationId = storageLocationId;
         this.disposition = disposition;
+        this.lotId = lotId;
+        this.sourceUomId = sourceUomId;
+        this.sourceQuantity = sourceQuantity;
     }
 
     public Long getId() { return id; }
@@ -88,4 +107,7 @@ public class StockMovement {
     public Long getTransferId() { return transferId; }
     public Long getStorageLocationId() { return storageLocationId; }
     public String getDisposition() { return disposition; }
+    public Long getLotId() { return lotId; }
+    public Long getSourceUomId() { return sourceUomId; }
+    public BigDecimal getSourceQuantity() { return sourceQuantity; }
 }
