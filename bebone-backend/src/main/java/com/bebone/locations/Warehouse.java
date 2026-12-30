@@ -14,6 +14,10 @@ public class Warehouse {
     private String code;
     @Column(nullable = false, length = 120)
     private String name;
+    @Column(length = 500)
+    private String description;
+    @Column(length = 500)
+    private String address;
     @Column(nullable = false)
     private boolean active = true;
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -23,10 +27,12 @@ public class Warehouse {
 
     protected Warehouse() {}
 
-    public Warehouse(Long locationId, String code, String name) {
+    public Warehouse(Long locationId, String code, String name, String description, String address) {
         this.locationId = locationId;
         this.code = code;
         this.name = name;
+        this.description = description;
+        this.address = address;
         var now = OffsetDateTime.now(java.time.ZoneOffset.UTC);
         this.createdAt = now;
         this.updatedAt = now;
@@ -38,8 +44,16 @@ public class Warehouse {
     public Long getLocationId() { return locationId; }
     public String getCode() { return code; }
     public String getName() { return name; }
+    public String getDescription() { return description; }
+    public String getAddress() { return address; }
     public boolean isActive() { return active; }
+    public OffsetDateTime getCreatedAt() { return createdAt; }
+    public OffsetDateTime getUpdatedAt() { return updatedAt; }
 
-    public void update(String name) { this.name = name; }
+    public void update(String name, String description, String address) {
+        this.name = name;
+        this.description = description;
+        this.address = address;
+    }
     public void setActive(boolean active) { this.active = active; }
 }

@@ -54,6 +54,11 @@ public class ApiExceptionHandler {
         return error(HttpStatus.CONFLICT, "CONFLICT", ex.getMessage());
     }
 
+    @ExceptionHandler(InsufficientStockException.class)
+    ResponseEntity<ApiError> insufficientStock(InsufficientStockException ex) {
+        return error(HttpStatus.CONFLICT, "INSUFFICIENT_STOCK", ex.getMessage());
+    }
+
     @ExceptionHandler({ForbiddenException.class, AccessDeniedException.class})
     ResponseEntity<ApiError> forbidden(Exception ex) {
         return error(HttpStatus.FORBIDDEN, "FORBIDDEN", "You do not have permission for this operation");

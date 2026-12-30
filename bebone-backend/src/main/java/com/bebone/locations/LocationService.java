@@ -111,7 +111,8 @@ public class LocationService {
         requireLocationAccess(request.locationId());
         String code = request.code().trim().toUpperCase();
         if (warehouses.existsByCodeIgnoreCase(code)) throw new ConflictException("Warehouse code already exists");
-        Warehouse saved = warehouses.save(new Warehouse(request.locationId(), code, request.name().trim()));
+        Warehouse saved = warehouses.save(new Warehouse(request.locationId(), code, request.name().trim(),
+                request.description(), request.address()));
         auditService.record("WAREHOUSE_CREATED", "WAREHOUSE", String.valueOf(saved.getId()),
                 "Warehouse created", Map.of("code", code, "locationId", request.locationId()));
         return LocationDtos.WarehouseResponse.from(saved);
@@ -120,7 +121,7 @@ public class LocationService {
     @PreAuthorize("@permissions.has('location:manage') and @permissions.canAccessWarehouse(#id)")
     public LocationDtos.WarehouseResponse updateWarehouse(Long id, LocationDtos.UpdateWarehouseRequest request) {
         Warehouse warehouse = requireWarehouse(id);
-        warehouse.update(request.name().trim());
+        warehouse.update(request.name().trim(), request.description(), request.address());
         auditService.record("WAREHOUSE_UPDATED", "WAREHOUSE", String.valueOf(id),
                 "Warehouse updated", Map.of("code", warehouse.getCode()));
         return LocationDtos.WarehouseResponse.from(warehouse);
