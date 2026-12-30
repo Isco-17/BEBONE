@@ -44,7 +44,8 @@ public class UnitOfMeasureService {
     public UnitOfMeasureDtos.UnitResponse create(UnitOfMeasureDtos.CreateUnitRequest request) {
         String code = request.code().trim().toUpperCase();
         if (units.existsByCodeIgnoreCase(code)) throw new ConflictException("Unit of measure code already exists");
-        UnitOfMeasure saved = units.save(new UnitOfMeasure(code, request.name().trim(), request.dimension()));
+        UnitOfMeasure saved = units.save(new UnitOfMeasure(code, request.name().trim(), request.dimension(),
+                request.conversionFactorToBase()));
         auditService.record("UNIT_CREATED", "UNIT_OF_MEASURE", String.valueOf(saved.getId()),
                 "Unit of measure created", Map.of("code", code));
         return UnitOfMeasureDtos.UnitResponse.from(saved);
@@ -53,7 +54,7 @@ public class UnitOfMeasureService {
     @PreAuthorize("@permissions.has('catalog:manage')")
     public UnitOfMeasureDtos.UnitResponse update(Long id, UnitOfMeasureDtos.UpdateUnitRequest request) {
         UnitOfMeasure unit = require(id);
-        unit.update(request.name().trim(), request.dimension());
+        unit.update(request.name().trim(), request.dimension(), request.conversionFactorToBase());
         auditService.record("UNIT_UPDATED", "UNIT_OF_MEASURE", String.valueOf(id),
                 "Unit of measure updated", Map.of("code", unit.getCode()));
         return UnitOfMeasureDtos.UnitResponse.from(unit);

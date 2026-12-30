@@ -15,6 +15,8 @@ public class Supplier {
     private String supplierCode;
     @Column(name = "business_name", nullable = false, length = 180)
     private String businessName;
+    @Column(name = "business_identifier", length = 80)
+    private String businessIdentifier;
     @Column(name = "contact_person", length = 120)
     private String contactPerson;
     @Column(length = 40)
@@ -39,8 +41,14 @@ public class Supplier {
 
     public Supplier(String supplierCode, String businessName, String contactPerson, String phone,
                     String email, String address, String notes, Long createdBy) {
+        this(supplierCode, businessName, null, contactPerson, phone, email, address, notes, createdBy);
+    }
+
+    public Supplier(String supplierCode, String businessName, String businessIdentifier, String contactPerson,
+                    String phone, String email, String address, String notes, Long createdBy) {
         this.supplierCode = supplierCode;
         this.businessName = businessName;
+        this.businessIdentifier = businessIdentifier;
         this.contactPerson = contactPerson;
         this.phone = phone;
         this.email = email;
@@ -54,9 +62,10 @@ public class Supplier {
 
     @PreUpdate void onUpdate() { this.updatedAt = OffsetDateTime.now(ZoneOffset.UTC); }
 
-    public void update(String businessName, String contactPerson, String phone, String email,
-                       String address, String notes) {
+    public void update(String businessName, String businessIdentifier, String contactPerson, String phone,
+                       String email, String address, String notes) {
         this.businessName = businessName;
+        this.businessIdentifier = businessIdentifier;
         this.contactPerson = contactPerson;
         this.phone = phone;
         this.email = email;
@@ -67,6 +76,7 @@ public class Supplier {
     public Long getId() { return id; }
     public String getSupplierCode() { return supplierCode; }
     public String getBusinessName() { return businessName; }
+    public String getBusinessIdentifier() { return businessIdentifier; }
     public String getContactPerson() { return contactPerson; }
     public String getPhone() { return phone; }
     public String getEmail() { return email; }

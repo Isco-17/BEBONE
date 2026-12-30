@@ -9,6 +9,8 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/v1/suppliers")
 @Tag(name = "Suppliers", description = "Supplier master data and status management")
@@ -47,5 +49,31 @@ public class SupplierController {
     public SupplierDtos.SupplierResponse setStatus(@PathVariable Long id,
             @Valid @RequestBody SupplierDtos.SupplierStatusRequest request) {
         return service.setStatus(id, request.status());
+    }
+
+    @GetMapping("/{id}/products")
+    @Operation(summary = "List supplier product links (permission: supplier:read)")
+    public List<SupplierDtos.LinkResponse> listLinks(@PathVariable Long id) { return service.listLinks(id); }
+
+    @PostMapping("/{id}/products")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Link a product to a supplier (permission: supplier:manage)")
+    public SupplierDtos.LinkResponse createLink(@PathVariable Long id,
+            @Valid @RequestBody SupplierDtos.LinkRequest request) {
+        return service.createLink(id, request);
+    }
+
+    @PutMapping("/{id}/products/{productId}")
+    @Operation(summary = "Update supplier product link (permission: supplier:manage)")
+    public SupplierDtos.LinkResponse updateLink(@PathVariable Long id, @PathVariable Long productId,
+            @Valid @RequestBody SupplierDtos.LinkRequest request) {
+        return service.updateLink(id, productId, request);
+    }
+
+    @DeleteMapping("/{id}/products/{productId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Remove supplier product link (permission: supplier:manage)")
+    public void deleteLink(@PathVariable Long id, @PathVariable Long productId) {
+        service.deleteLink(id, productId);
     }
 }
