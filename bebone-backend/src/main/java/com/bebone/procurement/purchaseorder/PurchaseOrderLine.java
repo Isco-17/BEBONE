@@ -6,6 +6,8 @@ import java.math.BigDecimal;
 @Entity
 @Table(name = "purchase_order_lines")
 public class PurchaseOrderLine {
+    public enum LineStatus { OPEN, PARTIALLY_RECEIVED, RECEIVED, CANCELLED }
+
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -23,6 +25,9 @@ public class PurchaseOrderLine {
     private Long baseUomId;
     @Column(name = "line_total", nullable = false, precision = 19, scale = 4)
     private BigDecimal lineTotal;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "line_status", nullable = false, length = 30)
+    private LineStatus lineStatus = LineStatus.OPEN;
     @Column(length = 500)
     private String notes;
 
@@ -32,7 +37,23 @@ public class PurchaseOrderLine {
         this.baseUomId = baseUomId; this.notes = notes; this.lineTotal = orderedQuantity.multiply(unitPrice);
     }
     void setPurchaseOrder(PurchaseOrder purchaseOrder) { this.purchaseOrder = purchaseOrder; }
-    public void addReceived(BigDecimal qty) { this.receivedQuantity = this.receivedQuantity.add(qty); }
+    public void addReceived(BigDecimal qty) { this.receivedQuantity = this.receivedQuantity.add(qty); refreshLineStatus(); }
+    public void subtractReceived(BigDecimal qty) {
+        this.receivedQuantity = this.receivedQuantity.subtract(qty).max(BigDecimal.ZERO);
+        refreshLineStatus();
+    }
+    public void amend(BigDecimal orderedQuantity, BigDecimal unitPrice, Long baseUomId, String notes) {
+        this.orderedQuantity = orderedQuantity; this.unitPrice = unitPrice; this.baseUomId = baseUomId;
+        this.notes = notes; this.lineTotal = orderedQuantity.multiply(unitPrice);
+        refreshLineStatus();
+    }
+    public void markCancelled() { this.lineStatus = LineStatus.CANCELLED; }
+    public void refreshLineStatus() {
+        if (this.lineStatus == LineStatus.CANCELLED) return;
+        if (receivedQuantity.compareTo(BigDecimal.ZERO) <= 0) this.lineStatus = LineStatus.OPEN;
+        else if (outstandingQuantity().compareTo(BigDecimal.ZERO) <= 0) this.lineStatus = LineStatus.RECEIVED;
+        else this.lineStatus = LineStatus.PARTIALLY_RECEIVED;
+    }
     public BigDecimal outstandingQuantity() { return orderedQuantity.subtract(receivedQuantity); }
     public Long getId() { return id; }
     public Long getProductId() { return productId; }
@@ -41,5 +62,6 @@ public class PurchaseOrderLine {
     public BigDecimal getUnitPrice() { return unitPrice; }
     public Long getBaseUomId() { return baseUomId; }
     public BigDecimal getLineTotal() { return lineTotal; }
+    public LineStatus getLineStatus() { return lineStatus; }
     public String getNotes() { return notes; }
 }

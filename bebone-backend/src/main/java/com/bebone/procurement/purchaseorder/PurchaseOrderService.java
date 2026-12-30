@@ -11,11 +11,13 @@ import com.bebone.common.NotFoundException;
 import com.bebone.common.PageResponse;
 import com.bebone.procurement.common.ProcurementApprovalEvent;
 import com.bebone.procurement.common.ProcurementApprovalEventRepository;
+import com.bebone.procurement.common.ProcurementProperties;
 import com.bebone.procurement.common.ProcurementReference;
 import com.bebone.procurement.requisition.PurchaseRequisition;
 import com.bebone.procurement.requisition.PurchaseRequisitionRepository;
 import com.bebone.procurement.requisition.PurchaseRequisitionService;
 import com.bebone.security.BeboneUserDetails;
+import com.bebone.security.PermissionGuard;
 import com.bebone.supplier.Supplier;
 import com.bebone.supplier.SupplierRepository;
 import com.bebone.supplier.SupplierService;
@@ -47,27 +49,34 @@ public class PurchaseOrderService {
     private final ProcurementApprovalEventRepository approvalEvents;
     private final UserRepository users;
     private final AuditService auditService;
+    private final ProcurementProperties properties;
+    private final PermissionGuard permissions;
 
     public PurchaseOrderService(PurchaseOrderRepository orders, PurchaseOrderLineRepository lines,
                                 SupplierService supplierService, SupplierRepository suppliers,
                                 PurchaseRequisitionService requisitionService, PurchaseRequisitionRepository requisitions,
                                 ProductRepository products, ProductService productService,
                                 UnitOfMeasureRepository units, ProcurementApprovalEventRepository approvalEvents,
-                                UserRepository users, AuditService auditService) {
+                                UserRepository users, AuditService auditService, ProcurementProperties properties,
+                                PermissionGuard permissions) {
         this.orders = orders; this.lines = lines; this.supplierService = supplierService; this.suppliers = suppliers;
         this.requisitionService = requisitionService; this.requisitions = requisitions; this.products = products;
         this.productService = productService; this.units = units; this.approvalEvents = approvalEvents;
-        this.users = users; this.auditService = auditService;
+        this.users = users; this.auditService = auditService; this.properties = properties; this.permissions = permissions;
     }
 
     @PreAuthorize("@permissions.has('procurement:manage')")
     public PurchaseOrderDtos.PurchaseOrderResponse create(PurchaseOrderDtos.CreatePurchaseOrderRequest request) {
+        authorizeDirectPurchase(request.requisitionId());
         Supplier supplier = supplierService.requireActive(request.supplierId());
         PurchaseRequisition req = resolveRequisition(request.requisitionId());
+        validateCurrency(request.currencyCode());
         LocalDate orderDate = request.orderDate() == null ? LocalDate.now() : request.orderDate();
         PurchaseOrder po = new PurchaseOrder(ProcurementReference.generate("PO"), supplier.getId(),
                 req == null ? null : req.getId(), orderDate, request.expectedDeliveryDate(),
                 request.currencyCode().trim().toUpperCase(), trim(request.notes()), trim(request.sourceReference()), actorId());
+        po.setTaxRatePercent(properties.getTaxRatePercent());
+        po.setSupplierInvoiceReference(trim(request.supplierInvoiceReference()));
         applyLines(po, request.lines());
         po.recalculateTotals();
         PurchaseOrder saved = orders.saveAndFlush(po);
@@ -76,7 +85,8 @@ public class PurchaseOrderService {
             auditService.record("PURCHASE_REQUISITION_CONVERTED", "PURCHASE_REQUISITION", String.valueOf(req.getId()),
                     "Requisition converted to PO", Map.of("poNumber", saved.getPoNumber(), "poId", saved.getId()));
         }
-        audit("PURCHASE_ORDER_CREATED", saved, "Purchase order created", Map.of("status", saved.getStatus().name()));
+        audit("PURCHASE_ORDER_CREATED", saved, "Purchase order created",
+                Map.of("status", saved.getStatus().name(), "taxRatePercent", saved.getTaxRatePercent().toPlainString()));
         return toResponse(saved);
     }
 
@@ -101,9 +111,10 @@ public class PurchaseOrderService {
     public PurchaseOrderDtos.PurchaseOrderResponse update(Long id, PurchaseOrderDtos.CreatePurchaseOrderRequest request) {
         PurchaseOrder po = require(id);
         if (po.getStatus() != PurchaseOrder.Status.DRAFT) throw new ConflictException("Only draft purchase orders can be edited");
+        authorizeDirectPurchase(request.requisitionId());
         Supplier supplier = supplierService.requireActive(request.supplierId());
         PurchaseRequisition req = resolveRequisition(request.requisitionId());
-        // prevent changing requisition link to another converted requisition ambiguously
+        validateCurrency(request.currencyCode());
         if (po.getRequisitionId() != null && request.requisitionId() != null && !po.getRequisitionId().equals(request.requisitionId())) {
             throw new ConflictException("Purchase order requisition link cannot be changed after creation");
         }
@@ -111,7 +122,7 @@ public class PurchaseOrderService {
         po.update(supplier.getId(), req == null ? po.getRequisitionId() : req.getId(),
                 request.orderDate() == null ? po.getOrderDate() : request.orderDate(),
                 request.expectedDeliveryDate(), request.currencyCode().trim().toUpperCase(),
-                trim(request.notes()), trim(request.sourceReference()));
+                trim(request.notes()), trim(request.sourceReference()), trim(request.supplierInvoiceReference()));
         po.clearLines();
         applyLines(po, request.lines());
         po.recalculateTotals();
@@ -126,7 +137,7 @@ public class PurchaseOrderService {
         if (po.getLines().isEmpty()) throw new ConflictException("Purchase order must have at least one line");
         supplierService.requireActive(po.getSupplierId());
         po.submitForApproval();
-        recordApproval(po, "SUBMITTED", trim(request == null ? null : request.comment()));
+        recordApproval(po, "SUBMITTED", trim(request == null ? null : request.comment()), "APPROVAL");
         audit("PURCHASE_ORDER_SUBMITTED", po, "Purchase order submitted for approval", Map.of());
         return toResponse(po);
     }
@@ -136,10 +147,24 @@ public class PurchaseOrderService {
         PurchaseOrder po = require(id);
         if (po.getStatus() != PurchaseOrder.Status.PENDING_APPROVAL) throw new ConflictException("Only pending approval purchase orders can be approved");
         ensureNotSelf(po.getCreatedBy());
+        ensureApprovalAuthority(po);
         supplierService.requireActive(po.getSupplierId());
         po.approve(actorId());
-        recordApproval(po, "APPROVED", trim(request == null ? null : request.comment()));
-        audit("PURCHASE_ORDER_APPROVED", po, "Purchase order approved", Map.of());
+        recordApproval(po, "APPROVED", trim(request == null ? null : request.comment()), "APPROVAL");
+        audit("PURCHASE_ORDER_APPROVED", po, "Purchase order approved", Map.of("totalAmount", po.getTotalAmount().toPlainString()));
+        return toResponse(po);
+    }
+
+    @PreAuthorize("@permissions.has('procurement:approve')")
+    public PurchaseOrderDtos.PurchaseOrderResponse reject(Long id, PurchaseOrderDtos.DecisionRequest request) {
+        PurchaseOrder po = require(id);
+        if (po.getStatus() != PurchaseOrder.Status.PENDING_APPROVAL) throw new ConflictException("Only pending approval purchase orders can be rejected");
+        ensureNotSelf(po.getCreatedBy());
+        String comment = trim(request == null ? null : request.comment());
+        if (comment == null) throw new IllegalArgumentException("A comment is required to reject a purchase order");
+        po.returnForCorrection();
+        recordApproval(po, "REJECTED", comment, "APPROVAL");
+        audit("PURCHASE_ORDER_REJECTED", po, "Purchase order returned for correction", Map.of("reason", comment));
         return toResponse(po);
     }
 
@@ -149,8 +174,87 @@ public class PurchaseOrderService {
         if (po.getStatus() != PurchaseOrder.Status.APPROVED) throw new ConflictException("Only approved purchase orders can be issued");
         supplierService.requireActive(po.getSupplierId());
         po.issue(actorId());
-        recordApproval(po, "ISSUED", trim(request == null ? null : request.comment()));
+        recordApproval(po, "ISSUED", trim(request == null ? null : request.comment()), "ISSUE");
         audit("PURCHASE_ORDER_ISSUED", po, "Purchase order issued", Map.of());
+        return toResponse(po);
+    }
+
+    @PreAuthorize("@permissions.has('procurement:manage')")
+    public PurchaseOrderDtos.PurchaseOrderResponse amend(Long id, PurchaseOrderDtos.AmendPurchaseOrderRequest request) {
+        PurchaseOrder po = require(id);
+        if (po.getStatus() == PurchaseOrder.Status.CLOSED || po.getStatus() == PurchaseOrder.Status.CANCELLED
+                || po.getStatus() == PurchaseOrder.Status.FULLY_RECEIVED) {
+            throw new ConflictException("Purchase order cannot be amended in its current state");
+        }
+        String reason = trim(request.reason());
+        if (reason == null) throw new IllegalArgumentException("A reason is required to amend a purchase order");
+        boolean postApproval = po.getStatus() == PurchaseOrder.Status.APPROVED
+                || po.getStatus() == PurchaseOrder.Status.ISSUED
+                || po.getStatus() == PurchaseOrder.Status.PARTIALLY_RECEIVED;
+        authorizeDirectPurchase(po.getRequisitionId() == null ? null : po.getRequisitionId());
+        supplierService.requireActive(po.getSupplierId());
+        validateCurrency(po.getCurrencyCode());
+
+        Map<Long, PurchaseOrderLine> existingByProduct = new HashMap<>();
+        for (PurchaseOrderLine line : po.getLines()) existingByProduct.put(line.getProductId(), line);
+        Set<Long> requestedProducts = new HashSet<>();
+        for (PurchaseOrderDtos.LineRequest reqLine : request.lines()) {
+            if (!requestedProducts.add(reqLine.productId())) {
+                throw new IllegalArgumentException("Duplicate product in PO lines: " + reqLine.productId());
+            }
+            PurchaseOrderLine existing = existingByProduct.get(reqLine.productId());
+            if (existing != null && existing.getReceivedQuantity().compareTo(reqLine.orderedQuantity()) > 0) {
+                throw new ConflictException("Ordered quantity cannot be reduced below the quantity already received");
+            }
+        }
+        for (PurchaseOrderLine existing : po.getLines()) {
+            if (!requestedProducts.contains(existing.getProductId())
+                    && existing.getReceivedQuantity().compareTo(BigDecimal.ZERO) > 0) {
+                throw new ConflictException("PO line with received quantity cannot be removed by amendment");
+            }
+        }
+
+        po.setSupplierInvoiceReference(trim(request.supplierInvoiceReference()));
+        po.update(po.getSupplierId(), po.getRequisitionId(), po.getOrderDate(), request.expectedDeliveryDate(),
+                po.getCurrencyCode(), trim(request.notes()), po.getSourceReference(), po.getSupplierInvoiceReference());
+        po.getLines().removeIf(line -> !requestedProducts.contains(line.getProductId()));
+        for (PurchaseOrderDtos.LineRequest reqLine : request.lines()) {
+            validateLineValues(reqLine);
+            PurchaseOrderLine existing = existingByProduct.get(reqLine.productId());
+            if (existing != null) {
+                existing.amend(reqLine.orderedQuantity(), reqLine.unitPrice(), reqLine.baseUomId(), trim(reqLine.notes()));
+            } else {
+                po.addLine(new PurchaseOrderLine(reqLine.productId(), reqLine.orderedQuantity(), reqLine.unitPrice(),
+                        reqLine.baseUomId(), trim(reqLine.notes())));
+            }
+        }
+        po.recalculateTotals();
+        if (postApproval) {
+            po.submitForApproval();
+            recordApproval(po, "AMENDMENT_PENDING_APPROVAL", reason, "AMENDMENT");
+        }
+        po.recordAmendment();
+        recordApproval(po, "AMENDED", reason, "AMENDMENT");
+        audit("PURCHASE_ORDER_AMENDED", po, "Purchase order amended",
+                Map.of("reason", reason, "amendmentCount", po.getAmendmentCount(), "requiresReapproval", postApproval));
+        return toResponse(po);
+    }
+
+    @PreAuthorize("@permissions.has('procurement:manage')")
+    public PurchaseOrderDtos.PurchaseOrderResponse close(Long id, PurchaseOrderDtos.DecisionRequest request) {
+        PurchaseOrder po = require(id);
+        if (!(po.getStatus() == PurchaseOrder.Status.APPROVED || po.getStatus() == PurchaseOrder.Status.ISSUED
+                || po.getStatus() == PurchaseOrder.Status.PARTIALLY_RECEIVED)) {
+            throw new ConflictException("Only approved, issued or partially received purchase orders can be closed");
+        }
+        String reason = trim(request == null ? null : request.reason() != null ? request.reason() : request.comment());
+        if (reason == null) throw new IllegalArgumentException("A reason is required to close a purchase order");
+        po.close(actorId(), reason);
+        for (PurchaseOrderLine line : po.getLines()) {
+            if (line.outstandingQuantity().compareTo(BigDecimal.ZERO) > 0) line.markCancelled();
+        }
+        recordApproval(po, "CLOSED", reason, "CLOSE");
+        audit("PURCHASE_ORDER_CLOSED", po, "Purchase order closed", Map.of("reason", reason));
         return toResponse(po);
     }
 
@@ -163,10 +267,10 @@ public class PurchaseOrderService {
         }
         boolean hasReceipts = po.getLines().stream().anyMatch(l -> l.getReceivedQuantity().compareTo(BigDecimal.ZERO) > 0);
         if (hasReceipts) throw new ConflictException("Purchase order with received quantities cannot be cancelled");
-        String reason = trim(request == null ? null : request.comment());
+        String reason = trim(request == null ? null : request.reason() != null ? request.reason() : request.comment());
         if (reason == null) throw new IllegalArgumentException("A cancellation reason is required");
         po.cancel(actorId(), reason);
-        recordApproval(po, "CANCELLED", reason);
+        recordApproval(po, "CANCELLED", reason, "CANCEL");
         audit("PURCHASE_ORDER_CANCELLED", po, "Purchase order cancelled", Map.of("reason", reason));
         return toResponse(po);
     }
@@ -183,10 +287,34 @@ public class PurchaseOrderService {
         return orders.findById(id).orElseThrow(() -> new NotFoundException("Purchase order not found"));
     }
 
+    private void authorizeDirectPurchase(Long requisitionId) {
+        if (requisitionId != null) return;
+        if (!properties.isAllowDirectPurchase()) {
+            throw new ForbiddenException("Direct purchase without an approved requisition is disabled");
+        }
+        if (!permissions.has("procurement:direct_purchase")) {
+            throw new ForbiddenException("You are not authorised to create a direct purchase order");
+        }
+    }
+
+    private void validateCurrency(String currencyCode) {
+        String expected = properties.getOperatingCurrency().trim().toUpperCase();
+        if (currencyCode == null || !expected.equals(currencyCode.trim().toUpperCase())) {
+            throw new IllegalArgumentException("Currency must match the agreed operating currency " + expected);
+        }
+    }
+
+    private void ensureApprovalAuthority(PurchaseOrder po) {
+        if (properties.getHighValueThreshold() != null
+                && po.getTotalAmount().compareTo(properties.getHighValueThreshold()) > 0
+                && !permissions.has("procurement:approve_high_value")) {
+            throw new ForbiddenException("Purchase order exceeds approval threshold and requires high-value approval authority");
+        }
+    }
+
     private PurchaseRequisition resolveRequisition(Long requisitionId) {
         if (requisitionId == null) return null;
         PurchaseRequisition req = requisitionService.requireApproved(requisitionId);
-        // if already converted to another PO, block
         if (req.getConvertedPoId() != null) {
             throw new ConflictException("Purchase requisition has already been converted to a purchase order");
         }
@@ -197,21 +325,26 @@ public class PurchaseOrderService {
         Set<Long> seen = new HashSet<>();
         for (PurchaseOrderDtos.LineRequest line : lineRequests) {
             if (!seen.add(line.productId())) throw new IllegalArgumentException("Duplicate product in PO lines: " + line.productId());
-            if (line.orderedQuantity() == null || line.orderedQuantity().compareTo(BigDecimal.ZERO) <= 0)
-                throw new IllegalArgumentException("orderedQuantity must be greater than zero");
-            if (line.unitPrice() == null || line.unitPrice().compareTo(BigDecimal.ZERO) < 0)
-                throw new IllegalArgumentException("unitPrice must not be negative");
-            productService.assertActiveForNewTransaction(line.productId());
-            Product product = products.findById(line.productId()).orElseThrow(() -> new NotFoundException("Product not found"));
-            if (!Objects.equals(product.getBaseUomId(), line.baseUomId()))
-                throw new IllegalArgumentException("baseUomId must match the product base unit of measure");
-            units.findById(line.baseUomId()).orElseThrow(() -> new IllegalArgumentException("Unit of measure not found"));
+            validateLineValues(line);
             po.addLine(new PurchaseOrderLine(line.productId(), line.orderedQuantity(), line.unitPrice(), line.baseUomId(), trim(line.notes())));
         }
     }
 
-    private void recordApproval(PurchaseOrder po, String action, String comment) {
-        approvalEvents.save(new ProcurementApprovalEvent("PURCHASE_ORDER", po.getId(), po.getPoNumber(), action, actorId(), actorUsername(), comment));
+    private void validateLineValues(PurchaseOrderDtos.LineRequest line) {
+        if (line.orderedQuantity() == null || line.orderedQuantity().compareTo(BigDecimal.ZERO) <= 0)
+            throw new IllegalArgumentException("orderedQuantity must be greater than zero");
+        if (line.unitPrice() == null || line.unitPrice().compareTo(BigDecimal.ZERO) < 0)
+            throw new IllegalArgumentException("unitPrice must not be negative");
+        productService.assertActiveForNewTransaction(line.productId());
+        Product product = products.findById(line.productId()).orElseThrow(() -> new NotFoundException("Product not found"));
+        if (!Objects.equals(product.getBaseUomId(), line.baseUomId()))
+            throw new IllegalArgumentException("baseUomId must match the product base unit of measure");
+        units.findById(line.baseUomId()).orElseThrow(() -> new IllegalArgumentException("Unit of measure not found"));
+    }
+
+    private void recordApproval(PurchaseOrder po, String action, String comment, String stage) {
+        approvalEvents.save(new ProcurementApprovalEvent("PURCHASE_ORDER", po.getId(), po.getPoNumber(),
+                action, actorId(), actorUsername(), comment, stage));
     }
     private void audit(String action, PurchaseOrder po, String summary, Map<String, Object> details) {
         Map<String, Object> payload = new LinkedHashMap<>(details);
@@ -228,24 +361,24 @@ public class PurchaseOrderService {
             return new PurchaseOrderDtos.LineResponse(line.getId(), line.getProductId(),
                     p == null ? null : p.getSku(), p == null ? null : p.getName(),
                     line.getOrderedQuantity(), line.getReceivedQuantity(), line.outstandingQuantity(),
-                    line.getUnitPrice(), line.getBaseUomId(), uom, line.getLineTotal(), line.getNotes());
+                    line.getUnitPrice(), line.getBaseUomId(), uom, line.getLineTotal(), line.getLineStatus(), line.getNotes());
         }).toList();
         return new PurchaseOrderDtos.PurchaseOrderResponse(po.getId(), po.getPoNumber(), po.getSupplierId(),
                 supplier == null ? null : supplier.getSupplierCode(), supplier == null ? null : supplier.getBusinessName(),
                 po.getRequisitionId(), reqNumber, po.getOrderDate(), po.getExpectedDeliveryDate(), po.getCurrencyCode(),
-                po.getStatus(), po.getSubtotal(), po.getTaxAmount(), po.getTotalAmount(), po.getNotes(), po.getSourceReference(),
+                po.getStatus(), po.getSubtotal(), po.getTaxRatePercent(), po.getTaxAmount(), po.getTotalAmount(),
+                po.getAmendmentCount(), po.getNotes(), po.getSourceReference(), po.getSupplierInvoiceReference(),
                 po.getCreatedBy(), username(po.getCreatedBy()), po.getApprovedBy(), username(po.getApprovedBy()), po.getApprovedAt(),
-                po.getIssuedBy(), username(po.getIssuedBy()), po.getIssuedAt(), po.getCancelReason(),
+                po.getIssuedBy(), username(po.getIssuedBy()), po.getIssuedAt(),
+                po.getClosedBy(), username(po.getClosedBy()), po.getClosedAt(), po.getCloseReason(),
+                po.getCancelledBy(), username(po.getCancelledBy()), po.getCancelledAt(), po.getCancelReason(),
                 po.getCreatedAt(), po.getUpdatedAt(), lineResponses);
     }
 
     private void ensureNotSelf(Long createdBy) {
-        if (Objects.equals(createdBy, actorId()) && !isAdmin()) throw new ForbiddenException("You cannot approve your own purchase order");
-    }
-    private boolean isAdmin() {
-        var auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null) return false;
-        return auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_SYSTEM_ADMINISTRATOR"));
+        if (Objects.equals(createdBy, actorId())) {
+            throw new ForbiddenException("You cannot approve or reject your own purchase order");
+        }
     }
     private Long actorId() {
         var auth = SecurityContextHolder.getContext().getAuthentication();

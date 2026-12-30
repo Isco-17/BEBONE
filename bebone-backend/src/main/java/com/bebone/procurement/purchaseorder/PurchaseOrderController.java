@@ -43,9 +43,24 @@ public class PurchaseOrderController {
     @Operation(summary = "Approve PO (permission: procurement:approve)")
     public PurchaseOrderDtos.PurchaseOrderResponse approve(@PathVariable Long id, @RequestBody(required = false) PurchaseOrderDtos.DecisionRequest request) { return service.approve(id, request); }
 
+    @PostMapping("/{id}/reject")
+    @Operation(summary = "Reject/return PO for correction (permission: procurement:approve)")
+    public PurchaseOrderDtos.PurchaseOrderResponse reject(@PathVariable Long id,
+            @RequestBody(required = false) PurchaseOrderDtos.DecisionRequest request) { return service.reject(id, request); }
+
     @PostMapping("/{id}/issue")
     @Operation(summary = "Issue approved PO (permission: procurement:manage)")
     public PurchaseOrderDtos.PurchaseOrderResponse issue(@PathVariable Long id, @RequestBody(required = false) PurchaseOrderDtos.DecisionRequest request) { return service.issue(id, request); }
+
+    @PostMapping("/{id}/amend")
+    @Operation(summary = "Controlled PO amendment with reason and reapproval where required (permission: procurement:manage)")
+    public PurchaseOrderDtos.PurchaseOrderResponse amend(@PathVariable Long id,
+            @Valid @RequestBody PurchaseOrderDtos.AmendPurchaseOrderRequest request) { return service.amend(id, request); }
+
+    @PostMapping("/{id}/close")
+    @Operation(summary = "Administratively close PO (permission: procurement:manage)")
+    public PurchaseOrderDtos.PurchaseOrderResponse close(@PathVariable Long id,
+            @RequestBody(required = false) PurchaseOrderDtos.DecisionRequest request) { return service.close(id, request); }
 
     @PostMapping("/{id}/cancel")
     @Operation(summary = "Cancel PO (permission: procurement:manage)")
