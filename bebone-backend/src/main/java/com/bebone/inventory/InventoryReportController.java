@@ -28,17 +28,19 @@ public class InventoryReportController {
             @RequestParam(required = false) Long productId,
             @RequestParam(required = false) Long warehouseId,
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) Long lotId,
             @RequestParam(required = false) String format) {
-        InventoryDtos.StockOnHandReportResponse report = queries.stockOnHandReport(productId, warehouseId, q);
+        InventoryDtos.StockOnHandReportResponse report = queries.stockOnHandReport(productId, warehouseId, q, lotId);
         if (!"csv".equalsIgnoreCase(format)) return ResponseEntity.ok(report);
         List<String[]> rows = report.lines().stream()
                 .map(b -> new String[]{str(b.warehouseCode()), str(b.productSku()), str(b.productName()),
                         str(b.baseUomCode()), b.quantityOnHand().toPlainString(),
-                        b.lowStockThreshold() == null ? "" : b.lowStockThreshold().toPlainString()})
+                        b.lowStockThreshold() == null ? "" : b.lowStockThreshold().toPlainString(),
+                        str(b.lotNumber()), str(b.expiryDate())})
                 .toList();
         return csv("stock-on-hand.csv",
                 new String[]{"warehouseCode", "productSku", "productName", "baseUom",
-                        "quantityOnHand", "lowStockThreshold"}, rows);
+                        "quantityOnHand", "lowStockThreshold", "lotNumber", "expiryDate"}, rows);
     }
 
     @GetMapping("/movement-history")
@@ -50,22 +52,27 @@ public class InventoryReportController {
             @RequestParam(required = false) StockMovement.Status status,
             @RequestParam(required = false) String reference,
             @RequestParam(required = false) String sourceReference,
+            @RequestParam(required = false) Long lotId,
+            @RequestParam(required = false) Long storageLocationId,
             @RequestParam(required = false) OffsetDateTime from,
             @RequestParam(required = false) OffsetDateTime to,
             @RequestParam(required = false) String format,
             @PageableDefault(size = 100, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         PageResponse<InventoryDtos.MovementResponse> report = queries.listMovements(productId, warehouseId,
-                movementType, status, reference, sourceReference, from, to, pageable);
+                movementType, status, reference, sourceReference, lotId, storageLocationId, from, to, pageable);
         if (!"csv".equalsIgnoreCase(format)) return ResponseEntity.ok(report);
         List<String[]> rows = report.items().stream()
                 .map(m -> new String[]{str(m.reference()), str(m.movementType()),
                         str(m.warehouseCode()), str(m.productSku()), m.quantityDelta().toPlainString(),
                         str(m.baseUomCode()), str(m.sourceReference()), str(m.reason()),
-                        str(m.createdByUsername()), m.createdAt().toString()})
+                        str(m.createdByUsername()), m.createdAt().toString(),
+                        str(m.lotNumber()), str(m.expiryDate()),
+                        str(m.sourceUomId()), str(m.sourceQuantity())})
                 .toList();
         return csv("movement-history.csv",
                 new String[]{"reference", "movementType", "warehouseCode", "productSku", "quantityDelta",
-                        "baseUom", "sourceReference", "reason", "createdBy", "createdAt"}, rows);
+                        "baseUom", "sourceReference", "reason", "createdBy", "createdAt",
+                        "lotNumber", "expiryDate", "sourceUomId", "sourceQuantity"}, rows);
     }
 
     @GetMapping("/low-stock")

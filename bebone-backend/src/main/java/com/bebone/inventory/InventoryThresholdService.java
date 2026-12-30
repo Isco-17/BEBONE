@@ -63,14 +63,43 @@ public class InventoryThresholdService {
                 warehouseId + ":" + productId, "Warehouse low-stock threshold configured",
                 Map.of("warehouseCode", warehouse.getCode(), "productSku", product.getSku(),
                         "lowStockThreshold", threshold.toPlainString()));
-        StockBalance balance = balances.findByWarehouseId(warehouseId).stream()
+        BigDecimal quantity = balances.findByWarehouseId(warehouseId).stream()
                 .filter(b -> b.getProductId().equals(productId))
-                .findFirst().orElse(null);
-        BigDecimal quantity = balance == null ? BigDecimal.ZERO : balance.getQuantityOnHand();
+                .map(StockBalance::getQuantityOnHand)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
         return new InventoryDtos.BalanceResponse(productId, product.getSku(), product.getName(),
                 warehouseId, warehouse.getCode(), warehouse.getName(),
                 units.findById(product.getBaseUomId()).map(u -> u.getCode()).orElse(null),
-                quantity, threshold,
-                balance == null ? null : balance.getUpdatedAt());
+                quantity, threshold, null);
+    }
+
+    @PreAuthorize("@permissions.has('inventory:read') and @permissions.canAccessWarehouse(#warehouseId)")
+    @Transactional(readOnly = true)
+    public InventoryDtos.BalanceResponse getThreshold(Long warehouseId, Long productId) {
+        Warehouse warehouse = warehouses.findById(warehouseId)
+                .orElseThrow(() -> new NotFoundException("Warehouse not found"));
+        Product product = products.findById(productId)
+                .orElseThrow(() -> new NotFoundException("Product not found"));
+        BigDecimal threshold = thresholds.findByWarehouseIdAndProductId(warehouseId, productId)
+                .map(WarehouseStockThreshold::getLowStockThreshold)
+                .orElse(product.getLowStockThreshold());
+        BigDecimal quantity = balances.findByWarehouseId(warehouseId).stream()
+                .filter(b -> b.getProductId().equals(productId))
+                .map(StockBalance::getQuantityOnHand)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new InventoryDtos.BalanceResponse(productId, product.getSku(), product.getName(),
+                warehouseId, warehouse.getCode(), warehouse.getName(),
+                units.findById(product.getBaseUomId()).map(u -> u.getCode()).orElse(null),
+                quantity, threshold, null);
+    }
+
+    @PreAuthorize("@permissions.has('inventory:manage') and @permissions.canAccessWarehouse(#warehouseId)")
+    public void deleteThreshold(Long warehouseId, Long productId) {
+        WarehouseStockThreshold record = thresholds.findByWarehouseIdAndProductId(warehouseId, productId)
+                .orElseThrow(() -> new NotFoundException("Warehouse low-stock threshold not found"));
+        thresholds.delete(record);
+        auditService.record("LOW_STOCK_THRESHOLD_DELETED", "WAREHOUSE_STOCK_THRESHOLD",
+                warehouseId + ":" + productId, "Warehouse low-stock threshold removed",
+                Map.of("warehouseId", warehouseId, "productId", productId));
     }
 }

@@ -11,6 +11,7 @@ import com.bebone.common.ForbiddenException;
 import com.bebone.common.NotFoundException;
 import com.bebone.common.PageResponse;
 import com.bebone.inventory.IdempotencyService;
+import com.bebone.inventory.LotService;
 import com.bebone.inventory.StockLedgerService;
 import com.bebone.inventory.StockMovement;
 import com.bebone.inventory.StockMovementRepository;
@@ -53,6 +54,7 @@ public class GoodsReceiptService {
     private final UserRepository users;
     private final AuditService auditService;
     private final EntityManager entityManager;
+    private final LotService lotService;
 
     public GoodsReceiptService(GoodsReceiptRepository receipts, PurchaseOrderService poService,
                                PurchaseOrderRepository poRepository, PurchaseOrderLineRepository poLineRepository,
@@ -62,13 +64,13 @@ public class GoodsReceiptService {
                                UnitOfMeasureRepository units, ProcurementQuantityService quantityService,
                                ProcurementApprovalEventRepository approvalEvents, IdempotencyService idempotencyService,
                                ProcurementProperties properties, UserRepository users, AuditService auditService,
-                               EntityManager entityManager) {
+                               EntityManager entityManager, LotService lotService) {
         this.receipts = receipts; this.poService = poService; this.poRepository = poRepository;
         this.poLineRepository = poLineRepository; this.warehouses = warehouses; this.permissions = permissions;
         this.ledger = ledger; this.movements = movements; this.products = products; this.productService = productService;
         this.units = units; this.quantityService = quantityService; this.approvalEvents = approvalEvents;
         this.idempotencyService = idempotencyService; this.properties = properties; this.users = users;
-        this.auditService = auditService; this.entityManager = entityManager;
+        this.auditService = auditService; this.entityManager = entityManager; this.lotService = lotService;
     }
 
     @PreAuthorize("@permissions.has('procurement:receive')")
@@ -175,6 +177,9 @@ public class GoodsReceiptService {
             if (acceptedBase.compareTo(BigDecimal.ZERO) > 0) {
                 productService.assertActiveForNewTransaction(line.getProductId());
                 Product product = products.findById(line.getProductId()).orElseThrow(() -> new NotFoundException("Product not found"));
+                Long lotId = lotService.resolveInboundLot(product.getId(), grn.getWarehouseId(),
+                        line.getLotId(), line.getLotNumber(), line.getExpiryDate());
+                line.setLotId(lotId);
                 StockMovement movement = ledger.post(StockLedgerService.Posting.of(
                         StockMovement.Type.RECEIPT,
                         product.getId(),
@@ -182,7 +187,8 @@ public class GoodsReceiptService {
                         acceptedBase,
                         product.getBaseUomId(),
                         grn.getGrnNumber(),
-                        "GRN " + grn.getGrnNumber() + " for PO " + po.getPoNumber()));
+                        "GRN " + grn.getGrnNumber() + " for PO " + po.getPoNumber())
+                        .withLotId(lotId));
                 line.setInventoryMovementId(movement.getId());
                 poLine.addReceived(acceptedBase);
             }
@@ -234,6 +240,7 @@ public class GoodsReceiptService {
                     product.getBaseUomId(),
                     grn.getGrnNumber(),
                     "Reversal of GRN " + grn.getGrnNumber() + ": " + reason)
+                    .withLotId(line.getLotId())
                     .withReversalOf(line.getInventoryMovementId()));
             line.setReversalMovementId(reversal.getId());
             poLine.subtractReceived(acceptedBase);
@@ -324,8 +331,10 @@ public class GoodsReceiptService {
                 throw new ConflictException("Accepted quantity exceeds outstanding PO quantity");
             }
             Long uomId = line.uomId() == null ? poLine.getBaseUomId() : line.uomId();
-            grn.addLine(new GoodsReceiptLine(poLine.getId(), poLine.getProductId(), delivered, accepted, rejected,
-                    uomId, acceptedBase, trim(line.rejectionReason())));
+            GoodsReceiptLine grnLine = new GoodsReceiptLine(poLine.getId(), poLine.getProductId(), delivered, accepted, rejected,
+                    uomId, acceptedBase, trim(line.rejectionReason()), trim(line.lotNumber()), line.expiryDate());
+            if (line.lotId() != null) grnLine.setLotId(line.lotId());
+            grn.addLine(grnLine);
         }
         if (overrideAuthorised && grn.getLines().stream().noneMatch(l ->
                 quantityService.toBaseQuantity(l.getProductId(), l.getUomId(), l.getDeliveredQuantity())
@@ -352,7 +361,9 @@ public class GoodsReceiptService {
                 "delivered", nvl(l.getDeliveredQuantity()).toPlainString(),
                 "accepted", nvl(l.getAcceptedQuantity()).toPlainString(),
                 "rejected", nvl(l.getRejectedQuantity()).toPlainString(),
-                "uomId", l.getUomId() == null ? "" : l.getUomId())).toList());
+                "uomId", l.getUomId() == null ? "" : l.getUomId(),
+                "lotNumber", l.getLotNumber() == null ? "" : l.getLotNumber(),
+                "expiryDate", l.getExpiryDate() == null ? "" : l.getExpiryDate().toString())).toList());
         return payload;
     }
 
@@ -378,7 +389,8 @@ public class GoodsReceiptService {
                     p == null ? null : p.getSku(), p == null ? null : p.getName(),
                     line.getDeliveredQuantity(), line.getAcceptedQuantity(), line.getRejectedQuantity(),
                     line.getUomId(), uomCode, line.getBaseQuantity(), line.getRejectionReason(),
-                    line.getInventoryMovementId(), mvRef, line.getReversalMovementId(), revRef);
+                    line.getInventoryMovementId(), mvRef, line.getReversalMovementId(), revRef,
+                    line.getLotId(), line.getLotNumber(), line.getExpiryDate());
         }).toList();
         return new GoodsReceiptDtos.GoodsReceiptResponse(grn.getId(), grn.getGrnNumber(), grn.getPurchaseOrderId(),
                 po == null ? null : po.getPoNumber(), grn.getWarehouseId(), wh == null ? null : wh.getCode(),

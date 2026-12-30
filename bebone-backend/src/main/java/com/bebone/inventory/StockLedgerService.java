@@ -28,7 +28,11 @@ public class StockLedgerService {
         this.auditService = auditService;
     }
 
-    public record BalanceKey(Long productId, Long warehouseId) {}
+    public record BalanceKey(Long productId, Long warehouseId, Long lotId) {
+        public BalanceKey(Long productId, Long warehouseId) {
+            this(productId, warehouseId, null);
+        }
+    }
 
     public record Posting(
         StockMovement.Type movementType,
@@ -42,55 +46,84 @@ public class StockLedgerService {
         Long reversalOfId,
         Long transferId,
         Long storageLocationId,
-        String disposition
+        String disposition,
+        Long lotId,
+        Long sourceUomId,
+        BigDecimal sourceQuantity
     ) {
         public static Posting of(StockMovement.Type type, Long productId, Long warehouseId,
                                  BigDecimal delta, Long baseUomId, String sourceReference, String reason) {
             return new Posting(type, productId, warehouseId, delta, baseUomId, sourceReference, reason,
-                    StockMovement.Status.POSTED, null, null, null, null);
+                    StockMovement.Status.POSTED, null, null, null, null, null, null, null);
         }
         public Posting withStatus(StockMovement.Status status) {
             return new Posting(movementType, productId, warehouseId, quantityDelta, baseUomId,
-                    sourceReference, reason, status, reversalOfId, transferId, storageLocationId, disposition);
+                    sourceReference, reason, status, reversalOfId, transferId, storageLocationId,
+                    disposition, lotId, sourceUomId, sourceQuantity);
         }
         public Posting withReversalOf(Long id) {
             return new Posting(movementType, productId, warehouseId, quantityDelta, baseUomId,
-                    sourceReference, reason, status, id, transferId, storageLocationId, disposition);
+                    sourceReference, reason, status, id, transferId, storageLocationId,
+                    disposition, lotId, sourceUomId, sourceQuantity);
         }
         public Posting withTransferId(Long id) {
             return new Posting(movementType, productId, warehouseId, quantityDelta, baseUomId,
-                    sourceReference, reason, status, reversalOfId, id, storageLocationId, disposition);
+                    sourceReference, reason, status, reversalOfId, id, storageLocationId,
+                    disposition, lotId, sourceUomId, sourceQuantity);
         }
         public Posting withStorageLocationId(Long id) {
             return new Posting(movementType, productId, warehouseId, quantityDelta, baseUomId,
-                    sourceReference, reason, status, reversalOfId, transferId, id, disposition);
+                    sourceReference, reason, status, reversalOfId, transferId, id,
+                    disposition, lotId, sourceUomId, sourceQuantity);
         }
         public Posting withDisposition(String value) {
             return new Posting(movementType, productId, warehouseId, quantityDelta, baseUomId,
-                    sourceReference, reason, status, reversalOfId, transferId, storageLocationId, value);
+                    sourceReference, reason, status, reversalOfId, transferId, storageLocationId,
+                    value, lotId, sourceUomId, sourceQuantity);
+        }
+        public Posting withLotId(Long id) {
+            return new Posting(movementType, productId, warehouseId, quantityDelta, baseUomId,
+                    sourceReference, reason, status, reversalOfId, transferId, storageLocationId,
+                    disposition, id, sourceUomId, sourceQuantity);
+        }
+        public Posting withSourceUnit(Long uomId, BigDecimal quantity) {
+            return new Posting(movementType, productId, warehouseId, quantityDelta, baseUomId,
+                    sourceReference, reason, status, reversalOfId, transferId, storageLocationId,
+                    disposition, lotId, uomId, quantity);
         }
     }
 
+    @Transactional
     public Map<BalanceKey, StockBalance> lockBalances(Collection<BalanceKey> keys) {
         Map<BalanceKey, StockBalance> locked = new LinkedHashMap<>();
         keys.stream().distinct()
-                .sorted(Comparator.comparing(BalanceKey::productId).thenComparing(BalanceKey::warehouseId))
+                .sorted(Comparator.comparing(BalanceKey::productId)
+                        .thenComparing(BalanceKey::warehouseId)
+                        .thenComparing(k -> k.lotId() == null ? -1L : k.lotId()))
                 .forEach(key -> {
-                    balances.insertIfAbsent(key.productId(), key.warehouseId());
-                    StockBalance balance = balances.findForUpdate(key.productId(), key.warehouseId())
+                    if (key.lotId() == null) {
+                        balances.insertIfAbsent(key.productId(), key.warehouseId());
+                    } else {
+                        balances.insertIfAbsent(key.productId(), key.warehouseId(), key.lotId());
+                    }
+                    StockBalance balance = (key.lotId() == null
+                            ? balances.findForUpdate(key.productId(), key.warehouseId())
+                            : balances.findForUpdate(key.productId(), key.warehouseId(), key.lotId()))
                             .orElseThrow(() -> new IllegalStateException("Stock balance could not be locked"));
                     locked.put(key, balance);
                 });
         return locked;
     }
 
+    @Transactional
     public StockMovement post(Posting posting) {
         return post(posting, lockBalances(java.util.List.of(
-                new BalanceKey(posting.productId(), posting.warehouseId()))));
+                new BalanceKey(posting.productId(), posting.warehouseId(), posting.lotId()))));
     }
 
+    @Transactional
     public StockMovement post(Posting posting, Map<BalanceKey, StockBalance> lockedBalances) {
-        BalanceKey key = new BalanceKey(posting.productId(), posting.warehouseId());
+        BalanceKey key = new BalanceKey(posting.productId(), posting.warehouseId(), posting.lotId());
         StockBalance balance = lockedBalances.get(key);
         if (balance == null) {
             throw new IllegalStateException("Balance for " + key + " was not locked before posting");
@@ -99,9 +132,10 @@ public class StockLedgerService {
             BigDecimal resulting = balance.getQuantityOnHand().add(posting.quantityDelta());
             if (resulting.compareTo(BigDecimal.ZERO) < 0) {
                 throw new InsufficientStockException("Insufficient stock for product " + posting.productId()
-                        + " in warehouse " + posting.warehouseId() + ": available "
-                        + balance.getQuantityOnHand().toPlainString() + ", requested change "
-                        + posting.quantityDelta().toPlainString());
+                        + " in warehouse " + posting.warehouseId()
+                        + (posting.lotId() == null ? "" : " lot " + posting.lotId())
+                        + ": available " + balance.getQuantityOnHand().toPlainString()
+                        + ", requested change " + posting.quantityDelta().toPlainString());
             }
         }
         String reference = generateReference(posting.movementType());
@@ -109,7 +143,8 @@ public class StockLedgerService {
                 reference, posting.movementType(), posting.productId(), posting.warehouseId(),
                 posting.quantityDelta(), posting.baseUomId(), posting.sourceReference(), posting.reason(),
                 posting.status(), actorId(), posting.reversalOfId(), posting.transferId(),
-                posting.storageLocationId(), posting.disposition()));
+                posting.storageLocationId(), posting.disposition(), posting.lotId(),
+                posting.sourceUomId(), posting.sourceQuantity()));
         if (posting.status() == StockMovement.Status.POSTED) {
             balance.credit(posting.quantityDelta());
             balances.saveAndFlush(balance);
@@ -118,10 +153,11 @@ public class StockLedgerService {
                 posting.movementType() + " posted", Map.of(
                         "productId", posting.productId(),
                         "warehouseId", posting.warehouseId(),
+                        "lotId", posting.lotId() == null ? "" : posting.lotId(),
                         "quantityDelta", posting.quantityDelta().toPlainString(),
                         "status", posting.status().name(),
                         "sourceReference", posting.sourceReference() == null ? "" : posting.sourceReference(),
-                        "reason", posting.reason(),
+                        "reason", posting.reason() == null ? "" : posting.reason(),
                         "reversalOfId", posting.reversalOfId() == null ? "" : posting.reversalOfId()));
         return movement;
     }
