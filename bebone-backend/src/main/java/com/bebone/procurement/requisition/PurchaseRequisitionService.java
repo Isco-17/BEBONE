@@ -200,7 +200,7 @@ public class PurchaseRequisitionService {
     }
 
     private void ensureNotSelf(Long requestedBy) {
-        if (Objects.equals(requestedBy, actorId()) && !isAdmin()) {
+        if (Objects.equals(requestedBy, actorId())) {
             throw new ForbiddenException("You cannot approve or reject your own requisition");
         }
     }
