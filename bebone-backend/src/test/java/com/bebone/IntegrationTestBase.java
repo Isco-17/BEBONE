@@ -41,6 +41,7 @@ public abstract class IntegrationTestBase {
     void cleanDatabase() {
         jdbc.execute("""
                 TRUNCATE TABLE audit_events, procurement_approval_events,
+                    sales_order_approval_events, sales_order_lines, sales_orders, product_prices, price_lists, customers,
                     goods_receipt_lines, goods_receipts,
                     purchase_order_lines, purchase_orders,
                     purchase_requisition_lines, purchase_requisitions,

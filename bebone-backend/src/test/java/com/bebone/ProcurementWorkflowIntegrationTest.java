@@ -581,8 +581,8 @@ class ProcurementWorkflowIntegrationTest extends IntegrationTestBase {
     @Test
     void flywayHistoryAndProcurementConstraintsAreValidated() throws Exception {
         Env env = setup();
-        assertEquals(10, jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = true", Integer.class));
-        assertEquals("10", jdbc.queryForObject(
+        assertEquals(11, jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success = true", Integer.class));
+        assertEquals("11", jdbc.queryForObject(
                 "SELECT version FROM flyway_schema_history WHERE success = true ORDER BY installed_rank DESC LIMIT 1",
                 String.class));
 
