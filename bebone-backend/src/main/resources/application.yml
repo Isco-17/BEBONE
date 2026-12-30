@@ -1,0 +1,58 @@
+spring:
+  application:
+    name: bebone-backend
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/bebone}
+    username: ${DB_USERNAME:bebone_app}
+    password: ${DB_PASSWORD:change-this-local-password}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+  threads:
+    virtual:
+      enabled: true
+
+bebone:
+  security:
+    jwt-secret: ${BEBONE_JWT_SECRET:}
+    issuer: ${BEBONE_ISSUER:bebone}
+    access-token-ttl: ${BEBONE_ACCESS_TOKEN_TTL:PT15M}
+    refresh-token-ttl: ${BEBONE_REFRESH_TOKEN_TTL:P7D}
+    cors-allowed-origins: ${BEBONE_CORS_ORIGINS:http://localhost:3000,http://localhost:5173}
+    login-rate-limit-per-minute: ${BEBONE_LOGIN_RATE_LIMIT:10}
+    bootstrap:
+      enabled: ${BEBONE_BOOTSTRAP_ADMIN_ENABLED:false}
+      username: ${BEBONE_BOOTSTRAP_ADMIN_USERNAME:}
+      password: ${BEBONE_BOOTSTRAP_ADMIN_PASSWORD:}
+      full-name: ${BEBONE_BOOTSTRAP_ADMIN_NAME:System Administrator}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+server:
+  error:
+    include-message: never
+  port: ${SERVER_PORT:8080}

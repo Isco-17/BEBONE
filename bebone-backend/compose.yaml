@@ -1,0 +1,42 @@
+services:
+  db:
+    image: postgres:17
+    container_name: bebone-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-bebone}
+      POSTGRES_USER: ${POSTGRES_USER:-bebone_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-this-local-password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - bebone_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-bebone_app} -d ${POSTGRES_DB:-bebone}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build: .
+    container_name: bebone-api
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-bebone}
+      DB_USERNAME: ${POSTGRES_USER:-bebone_app}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-change-this-local-password}
+      BEBONE_JWT_SECRET: ${BEBONE_JWT_SECRET:?Set a strong BEBONE_JWT_SECRET (min 32 chars)}
+      BEBONE_CORS_ORIGINS: ${BEBONE_CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      BEBONE_BOOTSTRAP_ADMIN_ENABLED: ${BEBONE_BOOTSTRAP_ADMIN_ENABLED:-false}
+      BEBONE_BOOTSTRAP_ADMIN_USERNAME: ${BEBONE_BOOTSTRAP_ADMIN_USERNAME:-}
+      BEBONE_BOOTSTRAP_ADMIN_PASSWORD: ${BEBONE_BOOTSTRAP_ADMIN_PASSWORD:-}
+      BEBONE_BOOTSTRAP_ADMIN_NAME: ${BEBONE_BOOTSTRAP_ADMIN_NAME:-System Administrator}
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+volumes:
+  bebone_pgdata:
