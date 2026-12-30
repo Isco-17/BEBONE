@@ -4,6 +4,8 @@ import com.bebone.audit.AuditService;
 import com.bebone.common.ConflictException;
 import com.bebone.common.NotFoundException;
 import com.bebone.common.PageResponse;
+import com.bebone.inventory.StockMovement;
+import com.bebone.inventory.StockMovementRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -19,13 +21,16 @@ public class ProductService {
     private final CategoryRepository categories;
     private final UnitOfMeasureRepository units;
     private final AuditService auditService;
+    private final StockMovementRepository movements;
 
     public ProductService(ProductRepository products, CategoryRepository categories,
-                          UnitOfMeasureRepository units, AuditService auditService) {
+                          UnitOfMeasureRepository units, AuditService auditService,
+                          StockMovementRepository movements) {
         this.products = products;
         this.categories = categories;
         this.units = units;
         this.auditService = auditService;
+        this.movements = movements;
     }
 
     @PreAuthorize("@permissions.has('catalog:read')")
@@ -86,6 +91,9 @@ public class ProductService {
     @PreAuthorize("@permissions.has('catalog:write')")
     public ProductResponse deactivate(Long id) {
         Product product = require(id);
+        if (movements.existsByProductIdAndStatus(id, StockMovement.Status.POSTED)) {
+            throw new ConflictException("Product with posted stock movements cannot be deactivated");
+        }
         product.setActive(false);
         auditService.record("PRODUCT_DEACTIVATED", "PRODUCT", String.valueOf(id),
                 "Product marked inactive", Map.of("sku", product.getSku()));
