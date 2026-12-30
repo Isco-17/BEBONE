@@ -13,8 +13,9 @@ Java 21, Spring Boot 3.5.7, PostgreSQL 17, Flyway, Maven (`./mvnw`), modular mon
 - **M5.5 Inventory integration**: atomic GRN posting to the M4 ledger with only accepted quantities converted to product base UOM (`conversion_factor_to_base` + dimension check), `Idempotency-Key` duplicate-posting protection, pessimistic PO-row and line locking against concurrent over-receipt.
 - **M5.6 Reports and audit**: open/overdue POs, supplier history (ordered and received value), warehouse-scoped receipt summaries, outstanding quantities, approval-history API (`/api/v1/procurement/approval-events`) and append-only audit events.
 - **M5.7 Quality**: 62 automated tests (unit, integration, authorisation, concurrency, immutability, audit, DB constraints), synthetic demo dataset/script, OpenAPI docs and acceptance pack.
+- **M6 Sales & customer management**: customer master data (unique code/tax identifier, search, activate/deactivate), price lists and effective-dated product prices with overlap protection and quote API, sales orders (draft/submit/approve/reject/return/cancel/fulfill/close) with server-side totals, price snapshot, stock-availability checks, separation of duties, warehouse-scoped access, audit/approval history, and sales reports.
 
-Migrations `V1`–`V10` under `src/main/resources/db/migration`; `ddl-auto: validate` (no Hibernate auto-update). CI in `.github/workflows/ci.yml` runs `./mvnw -B verify`.
+Migrations `V1`–`V11` under `src/main/resources/db/migration`; `ddl-auto: validate` (no Hibernate auto-update). CI in `.github/workflows/ci.yml` runs `./mvnw -B verify`.
 
 ## Requirements
 JDK 21, Docker Engine / Docker Compose. Maven wrapper `./mvnw` is bundled.
@@ -44,6 +45,7 @@ It runs once only when `users` is empty, BCrypt-hashes the password, assigns `SY
 
 ## API overview
 - Public: `GET /actuator/health`, `GET /actuator/info`, `/v3/api-docs`, `/swagger-ui.html`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`.
+- Sales: `/api/v1/customers`, `/api/v1/price-lists`, `/api/v1/price-lists/{id}/items`, `GET /api/v1/prices/quote`, `/api/v1/sales-orders` (+submit/approve/reject/return/cancel/fulfill/close), `/api/v1/reports/sales/orders|by-customer|by-product`.
 - Auth: `GET /api/v1/auth/me`, `POST /api/v1/auth/logout`.
 - Admin: `/api/v1/users`, `/api/v1/roles`, `/api/v1/locations`, `/api/v1/warehouses`, `PATCH /api/v1/warehouses/{id}/status`.
 - Warehouse access & locations: `GET|POST /api/v1/warehouses/{id}/locations`, `PATCH /api/v1/warehouses/{id}/locations/{locId}/status`, `GET|POST /api/v1/warehouses/{id}/users`, `DELETE /api/v1/warehouses/{id}/users/{userId}`, `GET|PUT|DELETE /api/v1/warehouses/{id}/products/{productId}/low-stock-threshold`.
@@ -67,6 +69,16 @@ It runs once only when `users` is empty, BCrypt-hashes the password, assigns `SY
 
 Warehouse scope is enforced in backend services: global users may access all warehouses but still need the relevant permission; users without explicit `user_warehouse_access` rows inherit their location scope; once a user has warehouse access rows, only active assigned warehouses (VIEW or OPERATE) are accessible.
 
+### Sales permissions
+| Role | Sales permissions |
+| --- | --- |
+| `SYSTEM_ADMINISTRATOR` | full sales permissions |
+| `SALES_OFFICER` | `sales:read`, `sales:customer_manage`, `sales:order` |
+| `SALES_MANAGER` | `sales:read`, `sales:price_manage`, `sales:approve` |
+| `GENERAL_MANAGER` | `sales:read`, `sales:approve` |
+| `INVENTORY_OFFICER` | `sales:read`, `sales:fulfill` |
+| `FINANCE_OFFICER` / `AUDITOR` | `sales:read` |
+
 ### Procurement permissions
 | Role | Procurement permissions |
 | --- | --- |
@@ -86,6 +98,8 @@ Warehouse scope is enforced in backend services: global users may access all war
 Integration tests use Testcontainers (`postgres:17`) and are self-contained; Docker daemon must be running.
 
 ## Operations and handover
+- Milestone 6 demo scenario and synthetic dataset: `docs/M6_DEMO.md`, `docs/m6-demo.sh`
+- Milestone 6 acceptance checklist and test report: `docs/M6_ACCEPTANCE.md`
 - Milestone 5 demo scenario and synthetic dataset: `docs/M5_DEMO.md`, `docs/m5-demo.sh`
 - Milestone 5 acceptance checklist and test report: `docs/M5_ACCEPTANCE.md`
 - Backup/restore and known limitations: `docs/OPERATIONS.md`
