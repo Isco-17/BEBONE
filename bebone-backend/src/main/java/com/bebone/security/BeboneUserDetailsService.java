@@ -36,6 +36,7 @@ public class BeboneUserDetailsService implements UserDetailsService {
             } else {
                 locationScopes.add(assignment.getScopeId());
             }
+            permissions.add("ROLE_" + assignment.getRole().getCode());
             assignment.getRole().getPermissions().forEach(p -> permissions.add(p.getCode()));
         }
         return new BeboneUserDetails(user.getId(), user.getUsername(), user.getPasswordHash(),

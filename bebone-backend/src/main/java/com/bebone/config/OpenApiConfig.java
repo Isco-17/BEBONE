@@ -16,9 +16,10 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("BEBONE API")
                         .version("v1")
-                        .description("Operational platform API for BEB Wine Company Limited. Milestone 4: "
+                        .description("Operational platform API for BEB Wine Company Limited. Milestones 3-5: "
                                 + "authentication, RBAC, location scope, master data, catalogue, warehouse access, "
-                                + "append-only stock ledger, stock operations, balances, reports and audit."))
+                                + "append-only stock ledger, stock operations, balances, audit, and procurement "
+                                + "(suppliers, requisitions, purchase orders, goods receipts, and reports)."))
                 .components(new Components().addSecuritySchemes("bearerAuth", new SecurityScheme()
                         .type(SecurityScheme.Type.HTTP)
                         .scheme("bearer")
