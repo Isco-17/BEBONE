@@ -44,7 +44,7 @@ public abstract class IntegrationTestBase {
                     goods_receipt_lines, goods_receipts,
                     purchase_order_lines, purchase_orders,
                     purchase_requisition_lines, purchase_requisitions,
-                    suppliers,
+                    supplier_products, suppliers,
                     stock_movements, stock_balances, inventory_operations,
                     stock_transfer_lines, stock_transfers, stock_count_lines, stock_counts,
                     warehouse_stock_thresholds, storage_locations, user_warehouse_access,

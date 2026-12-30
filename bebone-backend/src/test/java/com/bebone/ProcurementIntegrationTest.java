@@ -118,8 +118,7 @@ class ProcurementIntegrationTest extends IntegrationTestBase {
                         .content(json(Map.of(
                                 "supplierId", env.supplierId(),
                                 "requisitionId", reqId,
-                                "orderDate", "2026-12-29",
-                                "expectedDeliveryDate", "2027-01-10",
+                                "orderDate", "2026-12-29", "expectedDeliveryDate", "2027-01-10",
                                 "currencyCode", "UGX",
                                 "lines", List.of(Map.of("productId", env.productId(), "orderedQuantity", 100, "unitPrice", 2500, "baseUomId", productBaseUom(env.productId())))))))
                 .andExpect(status().isCreated())
@@ -239,7 +238,7 @@ class ProcurementIntegrationTest extends IntegrationTestBase {
 
         // over-delivery
         long poLineId = jdbc.queryForObject("SELECT id FROM purchase_order_lines WHERE purchase_order_id = ?", Long.class, poId);
-        MvcResult grnRes = mvc.perform(post("/api/v1/goods-receipts")
+        mvc.perform(post("/api/v1/goods-receipts")
                         .header("Authorization", "Bearer " + env.store())
                         .contentType("application/json")
                         .content(json(Map.of(
@@ -251,12 +250,22 @@ class ProcurementIntegrationTest extends IntegrationTestBase {
                                         "deliveredQuantity", 11,
                                         "acceptedQuantity", 11,
                                         "rejectedQuantity", 0))))))
-                .andExpect(status().isCreated()).andReturn();
-        long grnId = tree(grnRes).get("id").asLong();
-        mvc.perform(post("/api/v1/goods-receipts/" + grnId + "/post")
-                        .header("Authorization", "Bearer " + env.store()))
                 .andExpect(status().isConflict());
         assertEquals(0, BigDecimal.ZERO.compareTo(balance(env.store(), env.warehouseId(), env.productId())));
+
+        MvcResult draftGrn = mvc.perform(post("/api/v1/goods-receipts")
+                        .header("Authorization", "Bearer " + env.store())
+                        .contentType("application/json")
+                        .content(json(Map.of(
+                                "purchaseOrderId", poId,
+                                "warehouseId", env.warehouseId(),
+                                "lines", List.of(Map.of(
+                                        "purchaseOrderLineId", poLineId,
+                                        "deliveredQuantity", 1,
+                                        "acceptedQuantity", 1,
+                                        "rejectedQuantity", 0))))))
+                .andExpect(status().isCreated()).andReturn();
+        long grnId = tree(draftGrn).get("id").asLong();
 
         // unauthorised: auditor cannot create supplier
         mvc.perform(post("/api/v1/suppliers")
@@ -302,7 +311,7 @@ class ProcurementIntegrationTest extends IntegrationTestBase {
         MvcResult poRes = mvc.perform(post("/api/v1/purchase-orders")
                         .header("Authorization", "Bearer " + env.procurement())
                         .contentType("application/json")
-                        .content(json(Map.of("supplierId", env.supplierId(), "orderDate", "2026-12-29", "currencyCode", "UGX",
+                        .content(json(Map.of("supplierId", env.supplierId(), "orderDate", "2026-12-29", "expectedDeliveryDate", "2027-01-10", "currencyCode", "UGX",
                                 "lines", List.of(Map.of("productId", env.productId(), "orderedQuantity", 5, "unitPrice", 1000, "baseUomId", productBaseUom(env.productId())))))))
                 .andExpect(status().isCreated()).andReturn();
         long poId = tree(poRes).get("id").asLong();
@@ -335,7 +344,7 @@ class ProcurementIntegrationTest extends IntegrationTestBase {
         mvc.perform(post("/api/v1/purchase-orders")
                         .header("Authorization", "Bearer " + env.procurement())
                         .contentType("application/json")
-                        .content(json(Map.of("supplierId", env.supplierId(), "orderDate", "2026-12-29", "currencyCode", "UGX",
+                        .content(json(Map.of("supplierId", env.supplierId(), "orderDate", "2026-12-29", "expectedDeliveryDate", "2027-01-10", "currencyCode", "UGX",
                                 "lines", List.of(Map.of("productId", env.productId(), "orderedQuantity", 5, "unitPrice", 1000, "baseUomId", productBaseUom(env.productId())))))))
                 .andExpect(status().isConflict());
     }
@@ -344,7 +353,7 @@ class ProcurementIntegrationTest extends IntegrationTestBase {
         MvcResult poRes = mvc.perform(post("/api/v1/purchase-orders")
                         .header("Authorization", "Bearer " + env.procurement())
                         .contentType("application/json")
-                        .content(json(Map.of("supplierId", env.supplierId(), "orderDate", "2026-12-29", "currencyCode", "UGX",
+                        .content(json(Map.of("supplierId", env.supplierId(), "orderDate", "2026-12-29", "expectedDeliveryDate", "2027-01-10", "currencyCode", "UGX",
                                 "lines", List.of(Map.of("productId", env.productId(), "orderedQuantity", qty, "unitPrice", 1000, "baseUomId", productBaseUom(env.productId())))))))
                 .andExpect(status().isCreated()).andReturn();
         long poId = tree(poRes).get("id").asLong();
