@@ -47,6 +47,7 @@ public abstract class IntegrationTestBase {
                     supplier_products, suppliers,
                     stock_movements, stock_balances, inventory_operations,
                     stock_transfer_lines, stock_transfers, stock_count_lines, stock_counts,
+                    inventory_lots, inventory_approval_events, product_uom_conversions,
                     warehouse_stock_thresholds, storage_locations, user_warehouse_access,
                     refresh_tokens, user_roles, users, locations, warehouses, products,
                     categories, units_of_measure
