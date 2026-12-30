@@ -21,7 +21,7 @@ public class GoodsReceiptController {
     public GoodsReceiptDtos.GoodsReceiptResponse create(@Valid @RequestBody GoodsReceiptDtos.CreateGoodsReceiptRequest request) { return service.create(request); }
 
     @GetMapping
-    @Operation(summary = "List/search GRNs (permission: procurement:read)")
+    @Operation(summary = "List/search warehouse-scoped GRNs (permission: procurement:read)")
     public PageResponse<GoodsReceiptDtos.GoodsReceiptResponse> list(@RequestParam(required = false) Long purchaseOrderId,
             @RequestParam(required = false) GoodsReceipt.Status status,
             @PageableDefault(size = 20, sort = "id") Pageable pageable) {
@@ -37,10 +37,20 @@ public class GoodsReceiptController {
     public GoodsReceiptDtos.GoodsReceiptResponse submit(@PathVariable Long id, @RequestBody(required = false) GoodsReceiptDtos.DecisionRequest request) { return service.submit(id, request); }
 
     @PostMapping("/{id}/post")
-    @Operation(summary = "Post GRN to inventory (permission: procurement:receive)")
-    public GoodsReceiptDtos.GoodsReceiptResponse post(@PathVariable Long id) { return service.post(id); }
+    @Operation(summary = "Post GRN to inventory; accepts Idempotency-Key (permission: procurement:receive)")
+    public GoodsReceiptDtos.GoodsReceiptResponse post(@PathVariable Long id,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+        return service.post(id, idempotencyKey);
+    }
 
     @PostMapping("/{id}/reject")
     @Operation(summary = "Reject GRN before posting (permission: procurement:receive)")
     public GoodsReceiptDtos.GoodsReceiptResponse reject(@PathVariable Long id, @RequestBody(required = false) GoodsReceiptDtos.DecisionRequest request) { return service.reject(id, request); }
+
+    @PostMapping("/{id}/reverse")
+    @Operation(summary = "Reverse a posted GRN through compensating ledger entries (permission: procurement:override)")
+    public GoodsReceiptDtos.GoodsReceiptResponse reverse(@PathVariable Long id,
+            @RequestBody(required = false) GoodsReceiptDtos.DecisionRequest request) {
+        return service.reverse(id, request);
+    }
 }

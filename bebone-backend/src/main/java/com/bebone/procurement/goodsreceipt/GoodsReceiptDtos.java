@@ -13,25 +13,40 @@ public final class GoodsReceiptDtos {
                               @NotNull @DecimalMin(value = "0.0") @Digits(integer = 14, fraction = 4) BigDecimal deliveredQuantity,
                               @NotNull @DecimalMin(value = "0.0") @Digits(integer = 14, fraction = 4) BigDecimal acceptedQuantity,
                               @NotNull @DecimalMin(value = "0.0") @Digits(integer = 14, fraction = 4) BigDecimal rejectedQuantity,
+                              Long uomId,
                               @Size(max = 500) String rejectionReason) {}
 
     public record CreateGoodsReceiptRequest(@NotNull Long purchaseOrderId,
                                             @NotNull Long warehouseId,
                                             @Size(max = 120) String supplierDeliveryReference,
+                                            @Size(max = 120) String supplierInvoiceReference,
                                             @Size(max = 1000) String notes,
-                                            @NotEmpty List<@Valid LineRequest> lines) {}
+                                            Boolean overDeliveryOverride,
+                                            @Size(max = 1000) String overrideReason,
+                                            @NotEmpty List<@Valid LineRequest> lines) {
+        public CreateGoodsReceiptRequest(Long purchaseOrderId, Long warehouseId, String supplierDeliveryReference,
+                                         String notes, List<LineRequest> lines) {
+            this(purchaseOrderId, warehouseId, supplierDeliveryReference, null, notes, false, null, lines);
+        }
+    }
 
     public record DecisionRequest(@Size(max = 1000) String reason) {}
 
     public record LineResponse(Long id, Long purchaseOrderLineId, Long productId, String productSku, String productName,
                                BigDecimal deliveredQuantity, BigDecimal acceptedQuantity, BigDecimal rejectedQuantity,
-                               String rejectionReason, Long inventoryMovementId, String inventoryMovementReference) {}
+                               Long uomId, String uomCode, BigDecimal baseQuantity,
+                               String rejectionReason, Long inventoryMovementId, String inventoryMovementReference,
+                               Long reversalMovementId, String reversalMovementReference) {}
 
     public record GoodsReceiptResponse(Long id, String grnNumber, Long purchaseOrderId, String poNumber,
                                        Long warehouseId, String warehouseCode,
-                                       String supplierDeliveryReference, Long receivedBy, String receivedByUsername,
-                                       OffsetDateTime receivedAt, GoodsReceipt.Status status, String notes,
+                                       String supplierDeliveryReference, String supplierInvoiceReference,
+                                       Long receivedBy, String receivedByUsername, OffsetDateTime receivedAt,
+                                       GoodsReceipt.Status status, String notes,
                                        OffsetDateTime submittedAt, Long postedBy, String postedByUsername, OffsetDateTime postedAt,
-                                       String rejectionReason, OffsetDateTime createdAt, OffsetDateTime updatedAt,
+                                       boolean overDeliveryOverride, String overrideReason,
+                                       String rejectionReason, String reversalReason,
+                                       Long reversedBy, String reversedByUsername, OffsetDateTime reversedAt,
+                                       Long reversalOfId, OffsetDateTime createdAt, OffsetDateTime updatedAt,
                                        List<LineResponse> lines) {}
 }
