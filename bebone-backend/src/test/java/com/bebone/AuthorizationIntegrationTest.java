@@ -123,8 +123,4 @@ class AuthorizationIntegrationTest extends IntegrationTestBase {
                 .andExpect(status().isConflict());
     }
 
-    private String createAdminAndLogin(String username) throws Exception {
-        createAdmin(username);
-        return login(username, "AdminPass1234!");
-    }
 }

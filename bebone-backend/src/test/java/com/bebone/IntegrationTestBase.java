@@ -40,8 +40,11 @@ public abstract class IntegrationTestBase {
     @BeforeEach
     void cleanDatabase() {
         jdbc.execute("""
-                TRUNCATE TABLE audit_events, stock_movements, refresh_tokens, user_roles,
-                    users, locations, warehouses, products, categories, units_of_measure
+                TRUNCATE TABLE audit_events, stock_movements, stock_balances, inventory_operations,
+                    stock_transfer_lines, stock_transfers, stock_count_lines, stock_counts,
+                    warehouse_stock_thresholds, storage_locations, user_warehouse_access,
+                    refresh_tokens, user_roles, users, locations, warehouses, products,
+                    categories, units_of_measure
                 RESTART IDENTITY CASCADE
                 """);
     }
@@ -89,6 +92,11 @@ public abstract class IntegrationTestBase {
     protected String createAdmin(String username) throws Exception {
         return createUser(username, "AdminPass1234!",
                 "SYSTEM_ADMINISTRATOR", com.bebone.users.UserRole.ScopeType.GLOBAL, null);
+    }
+
+    protected String createAdminAndLogin(String username) throws Exception {
+        createAdmin(username);
+        return login(username, "AdminPass1234!");
     }
 
     protected String createUser(String username, String password, String roleCode,
@@ -164,6 +172,17 @@ public abstract class IntegrationTestBase {
                         .contentType("application/json")
                         .content(json(new com.bebone.locations.LocationDtos.CreateLocationRequest(
                                 code, "Location " + code, "BRANCH", null))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return tree(result).get("id").asLong();
+    }
+
+    protected Long createWarehouse(String token, Long locationId, String code, String name) throws Exception {
+        MvcResult result = mvc.perform(post("/api/v1/warehouses")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType("application/json")
+                        .content(json(new com.bebone.locations.LocationDtos.CreateWarehouseRequest(
+                                locationId, code, name, "Synthetic " + name, "Lira, Uganda"))))
                 .andExpect(status().isCreated())
                 .andReturn();
         return tree(result).get("id").asLong();

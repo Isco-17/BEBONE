@@ -106,9 +106,4 @@ class CatalogueAndAuditIntegrationTest extends IntegrationTestBase {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isConflict());
     }
-
-    private String createAdminAndLogin(String username) throws Exception {
-        createAdmin(username);
-        return login(username, "AdminPass1234!");
-    }
 }
