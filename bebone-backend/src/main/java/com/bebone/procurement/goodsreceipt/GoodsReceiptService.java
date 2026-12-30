@@ -1,0 +1,267 @@
+package com.bebone.procurement.goodsreceipt;
+
+import com.bebone.audit.AuditService;
+import com.bebone.catalog.Product;
+import com.bebone.catalog.ProductRepository;
+import com.bebone.catalog.ProductService;
+import com.bebone.common.ConflictException;
+import com.bebone.common.ForbiddenException;
+import com.bebone.common.NotFoundException;
+import com.bebone.common.PageResponse;
+import com.bebone.inventory.StockLedgerService;
+import com.bebone.inventory.StockMovement;
+import com.bebone.inventory.StockMovementRepository;
+import com.bebone.locations.Warehouse;
+import com.bebone.locations.WarehouseRepository;
+import com.bebone.procurement.common.ProcurementApprovalEvent;
+import com.bebone.procurement.common.ProcurementApprovalEventRepository;
+import com.bebone.procurement.common.ProcurementReference;
+import com.bebone.procurement.purchaseorder.*;
+import com.bebone.security.BeboneUserDetails;
+import com.bebone.security.PermissionGuard;
+import com.bebone.users.UserRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.*;
+
+@Service
+@Transactional
+public class GoodsReceiptService {
+    private final GoodsReceiptRepository receipts;
+    private final PurchaseOrderService poService;
+    private final PurchaseOrderRepository poRepository;
+    private final PurchaseOrderLineRepository poLineRepository;
+    private final WarehouseRepository warehouses;
+    private final PermissionGuard permissions;
+    private final StockLedgerService ledger;
+    private final StockMovementRepository movements;
+    private final ProductRepository products;
+    private final ProductService productService;
+    private final ProcurementApprovalEventRepository approvalEvents;
+    private final UserRepository users;
+    private final AuditService auditService;
+
+    public GoodsReceiptService(GoodsReceiptRepository receipts, PurchaseOrderService poService,
+                               PurchaseOrderRepository poRepository, PurchaseOrderLineRepository poLineRepository,
+                               WarehouseRepository warehouses, PermissionGuard permissions,
+                               StockLedgerService ledger, StockMovementRepository movements,
+                               ProductRepository products, ProductService productService,
+                               ProcurementApprovalEventRepository approvalEvents, UserRepository users,
+                               AuditService auditService) {
+        this.receipts = receipts; this.poService = poService; this.poRepository = poRepository;
+        this.poLineRepository = poLineRepository; this.warehouses = warehouses; this.permissions = permissions;
+        this.ledger = ledger; this.movements = movements; this.products = products; this.productService = productService;
+        this.approvalEvents = approvalEvents; this.users = users; this.auditService = auditService;
+    }
+
+    @PreAuthorize("@permissions.has('procurement:receive')")
+    public GoodsReceiptDtos.GoodsReceiptResponse create(GoodsReceiptDtos.CreateGoodsReceiptRequest request) {
+        PurchaseOrder po = poService.requireReceivable(request.purchaseOrderId());
+        Warehouse warehouse = warehouses.findById(request.warehouseId()).orElseThrow(() -> new NotFoundException("Warehouse not found"));
+        if (!warehouse.isActive()) throw new ConflictException("Warehouse is inactive");
+        if (!permissions.canOperateWarehouse(request.warehouseId())) {
+            throw new ForbiddenException("You do not have operating access to warehouse " + warehouse.getCode());
+        }
+        GoodsReceipt grn = new GoodsReceipt(ProcurementReference.generate("GRN"), po.getId(), warehouse.getId(),
+                trim(request.supplierDeliveryReference()), actorId(), trim(request.notes()));
+        applyLines(grn, po, request.lines());
+        GoodsReceipt saved = receipts.saveAndFlush(grn);
+        audit("GOODS_RECEIPT_CREATED", saved, po.getPoNumber(), "Goods receipt created", Map.of("status", saved.getStatus().name()));
+        return toResponse(saved);
+    }
+
+    @PreAuthorize("@permissions.has('procurement:read')")
+    @Transactional(readOnly = true)
+    public PageResponse<GoodsReceiptDtos.GoodsReceiptResponse> list(Long purchaseOrderId, GoodsReceipt.Status status, Pageable pageable) {
+        Specification<GoodsReceipt> spec = (root, q, cb) -> {
+            var predicates = new ArrayList<jakarta.persistence.criteria.Predicate>();
+            if (purchaseOrderId != null) predicates.add(cb.equal(root.get("purchaseOrderId"), purchaseOrderId));
+            if (status != null) predicates.add(cb.equal(root.get("status"), status));
+            return cb.and(predicates.toArray(new jakarta.persistence.criteria.Predicate[0]));
+        };
+        Page<GoodsReceipt> page = receipts.findAll(spec, pageable);
+        return PageResponse.of(page.map(this::toResponse));
+    }
+
+    @PreAuthorize("@permissions.has('procurement:read')")
+    @Transactional(readOnly = true)
+    public GoodsReceiptDtos.GoodsReceiptResponse get(Long id) { return toResponse(require(id)); }
+
+    @PreAuthorize("@permissions.has('procurement:receive')")
+    public GoodsReceiptDtos.GoodsReceiptResponse submit(Long id, GoodsReceiptDtos.DecisionRequest request) {
+        GoodsReceipt grn = require(id);
+        if (grn.getStatus() != GoodsReceipt.Status.DRAFT) throw new ConflictException("Only draft GRNs can be submitted");
+        grn.submit();
+        recordApproval(grn, "SUBMITTED", trim(request == null ? null : request.reason()));
+        audit("GOODS_RECEIPT_SUBMITTED", grn, poNumber(grn.getPurchaseOrderId()), "Goods receipt submitted", Map.of());
+        return toResponse(grn);
+    }
+
+    @PreAuthorize("@permissions.has('procurement:receive')")
+    public GoodsReceiptDtos.GoodsReceiptResponse post(Long id) {
+        GoodsReceipt grn = require(id);
+        if (!(grn.getStatus() == GoodsReceipt.Status.DRAFT || grn.getStatus() == GoodsReceipt.Status.SUBMITTED)) {
+            throw new ConflictException("Only draft or submitted GRNs can be posted");
+        }
+        if (!permissions.canOperateWarehouse(grn.getWarehouseId())) {
+            throw new ForbiddenException("You do not have operating access to this warehouse");
+        }
+        PurchaseOrder po = poService.requireReceivable(grn.getPurchaseOrderId());
+        // lock PO lines in deterministic order to prevent concurrent over-receipt
+        List<PurchaseOrderLine> poLines = po.getLines().stream()
+                .sorted(Comparator.comparing(PurchaseOrderLine::getProductId).thenComparing(PurchaseOrderLine::getId))
+                .toList();
+        Map<Long, PurchaseOrderLine> poLineMap = new HashMap<>();
+        for (PurchaseOrderLine l : poLines) {
+            PurchaseOrderLine locked = poLineRepository.findByIdForUpdate(l.getId()).orElseThrow();
+            poLineMap.put(locked.getId(), locked);
+        }
+
+        // validate and apply
+        for (GoodsReceiptLine line : grn.getLines()) {
+            PurchaseOrderLine poLine = poLineMap.get(line.getPurchaseOrderLineId());
+            if (poLine == null) throw new ConflictException("GRN line references a PO line not on the selected purchase order");
+            if (!Objects.equals(poLine.getProductId(), line.getProductId())) {
+                throw new ConflictException("GRN line product does not match purchase order line");
+            }
+            BigDecimal delivered = nvl(line.getDeliveredQuantity());
+            BigDecimal accepted = nvl(line.getAcceptedQuantity());
+            BigDecimal rejected = nvl(line.getRejectedQuantity());
+            if (delivered.compareTo(BigDecimal.ZERO) < 0 || accepted.compareTo(BigDecimal.ZERO) < 0 || rejected.compareTo(BigDecimal.ZERO) < 0) {
+                throw new IllegalArgumentException("Quantities must not be negative");
+            }
+            if (accepted.add(rejected).compareTo(delivered) > 0) {
+                throw new ConflictException("Accepted plus rejected quantity cannot exceed delivered quantity");
+            }
+            if (delivered.compareTo(BigDecimal.ZERO) == 0) {
+                throw new IllegalArgumentException("Delivered quantity must be greater than zero");
+            }
+            if (rejected.compareTo(BigDecimal.ZERO) > 0 && (line.getRejectionReason() == null || line.getRejectionReason().isBlank())) {
+                throw new IllegalArgumentException("Rejection reason is required when rejected quantity is greater than zero");
+            }
+            BigDecimal outstanding = poLine.outstandingQuantity();
+            if (accepted.compareTo(outstanding) > 0) {
+                throw new ConflictException("Accepted quantity exceeds outstanding PO quantity for product " + line.getProductId());
+            }
+        }
+
+        // Post accepted quantities to inventory and update PO received quantities
+        for (GoodsReceiptLine line : grn.getLines()) {
+            PurchaseOrderLine poLine = poLineMap.get(line.getPurchaseOrderLineId());
+            BigDecimal accepted = nvl(line.getAcceptedQuantity());
+            if (accepted.compareTo(BigDecimal.ZERO) > 0) {
+                productService.assertActiveForNewTransaction(line.getProductId());
+                Product product = products.findById(line.getProductId()).orElseThrow(() -> new NotFoundException("Product not found"));
+                StockMovement movement = ledger.post(StockLedgerService.Posting.of(
+                        StockMovement.Type.RECEIPT,
+                        product.getId(),
+                        grn.getWarehouseId(),
+                        accepted,
+                        product.getBaseUomId(),
+                        grn.getGrnNumber(),
+                        "GRN " + grn.getGrnNumber() + " for PO " + po.getPoNumber()));
+                line.setInventoryMovementId(movement.getId());
+                poLine.addReceived(accepted);
+            }
+        }
+
+        // update PO status
+        boolean allReceived = po.getLines().stream().allMatch(l -> l.outstandingQuantity().compareTo(BigDecimal.ZERO) <= 0);
+        boolean anyReceived = po.getLines().stream().anyMatch(l -> l.getReceivedQuantity().compareTo(BigDecimal.ZERO) > 0);
+        if (allReceived) po.markFullyReceived();
+        else if (anyReceived) po.markPartiallyReceived();
+
+        grn.post(actorId());
+        recordApproval(grn, "POSTED", null);
+        audit("GOODS_RECEIPT_POSTED", grn, po.getPoNumber(), "Goods receipt posted to inventory",
+                Map.of("poStatus", po.getStatus().name(), "warehouseId", grn.getWarehouseId()));
+        return toResponse(grn);
+    }
+
+    @PreAuthorize("@permissions.has('procurement:receive')")
+    public GoodsReceiptDtos.GoodsReceiptResponse reject(Long id, GoodsReceiptDtos.DecisionRequest request) {
+        GoodsReceipt grn = require(id);
+        if (!(grn.getStatus() == GoodsReceipt.Status.DRAFT || grn.getStatus() == GoodsReceipt.Status.SUBMITTED)) {
+            throw new ConflictException("Only draft or submitted GRNs can be rejected");
+        }
+        String reason = trim(request == null ? null : request.reason());
+        if (reason == null) throw new IllegalArgumentException("A rejection reason is required");
+        grn.reject(reason);
+        recordApproval(grn, "REJECTED", reason);
+        audit("GOODS_RECEIPT_REJECTED", grn, poNumber(grn.getPurchaseOrderId()), "Goods receipt rejected", Map.of("reason", reason));
+        return toResponse(grn);
+    }
+
+    private void applyLines(GoodsReceipt grn, PurchaseOrder po, List<GoodsReceiptDtos.LineRequest> requests) {
+        Set<Long> seen = new HashSet<>();
+        Map<Long, PurchaseOrderLine> poLines = new HashMap<>();
+        for (PurchaseOrderLine l : po.getLines()) poLines.put(l.getId(), l);
+        for (GoodsReceiptDtos.LineRequest line : requests) {
+            if (!seen.add(line.purchaseOrderLineId())) throw new IllegalArgumentException("Duplicate PO line in GRN: " + line.purchaseOrderLineId());
+            PurchaseOrderLine poLine = poLines.get(line.purchaseOrderLineId());
+            if (poLine == null) throw new IllegalArgumentException("PO line does not belong to the selected purchase order");
+            BigDecimal delivered = nvl(line.deliveredQuantity());
+            BigDecimal accepted = nvl(line.acceptedQuantity());
+            BigDecimal rejected = nvl(line.rejectedQuantity());
+            if (accepted.add(rejected).compareTo(delivered) > 0) {
+                throw new IllegalArgumentException("Accepted plus rejected quantity cannot exceed delivered quantity");
+            }
+            if (delivered.compareTo(BigDecimal.ZERO) <= 0) throw new IllegalArgumentException("Delivered quantity must be greater than zero");
+            if (rejected.compareTo(BigDecimal.ZERO) > 0 && (line.rejectionReason() == null || line.rejectionReason().isBlank())) {
+                throw new IllegalArgumentException("Rejection reason is required when rejected quantity is greater than zero");
+            }
+            grn.addLine(new GoodsReceiptLine(poLine.getId(), poLine.getProductId(), delivered, accepted, rejected, trim(line.rejectionReason())));
+        }
+    }
+
+    public GoodsReceipt require(Long id) { return receipts.findById(id).orElseThrow(() -> new NotFoundException("Goods receipt not found")); }
+
+    private void recordApproval(GoodsReceipt grn, String action, String comment) {
+        approvalEvents.save(new ProcurementApprovalEvent("GOODS_RECEIPT", grn.getId(), grn.getGrnNumber(), action, actorId(), actorUsername(), comment));
+    }
+    private void audit(String action, GoodsReceipt grn, String poNumber, String summary, Map<String, Object> details) {
+        Map<String, Object> payload = new LinkedHashMap<>(details);
+        payload.put("grnNumber", grn.getGrnNumber()); payload.put("grnId", grn.getId()); payload.put("poNumber", poNumber);
+        auditService.record(action, "GOODS_RECEIPT", String.valueOf(grn.getId()), summary, payload);
+    }
+
+    public GoodsReceiptDtos.GoodsReceiptResponse toResponse(GoodsReceipt grn) {
+        PurchaseOrder po = poRepository.findById(grn.getPurchaseOrderId()).orElse(null);
+        Warehouse wh = warehouses.findById(grn.getWarehouseId()).orElse(null);
+        List<GoodsReceiptDtos.LineResponse> lines = grn.getLines().stream().map(line -> {
+            Product p = products.findById(line.getProductId()).orElse(null);
+            String mvRef = line.getInventoryMovementId() == null ? null : movements.findById(line.getInventoryMovementId()).map(StockMovement::getReference).orElse(null);
+            return new GoodsReceiptDtos.LineResponse(line.getId(), line.getPurchaseOrderLineId(), line.getProductId(),
+                    p == null ? null : p.getSku(), p == null ? null : p.getName(),
+                    line.getDeliveredQuantity(), line.getAcceptedQuantity(), line.getRejectedQuantity(),
+                    line.getRejectionReason(), line.getInventoryMovementId(), mvRef);
+        }).toList();
+        return new GoodsReceiptDtos.GoodsReceiptResponse(grn.getId(), grn.getGrnNumber(), grn.getPurchaseOrderId(),
+                po == null ? null : po.getPoNumber(), grn.getWarehouseId(), wh == null ? null : wh.getCode(),
+                grn.getSupplierDeliveryReference(), grn.getReceivedBy(), username(grn.getReceivedBy()), grn.getReceivedAt(),
+                grn.getStatus(), grn.getNotes(), grn.getSubmittedAt(), grn.getPostedBy(), username(grn.getPostedBy()),
+                grn.getPostedAt(), grn.getRejectionReason(), grn.getCreatedAt(), grn.getUpdatedAt(), lines);
+    }
+
+    private Long actorId() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof BeboneUserDetails details) return details.userId();
+        throw new ForbiddenException("Authentication required");
+    }
+    private String actorUsername() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof BeboneUserDetails details) return details.getUsername();
+        return null;
+    }
+    private String username(Long id) { return id == null ? null : users.findById(id).map(u -> u.getUsername()).orElse(null); }
+    private String poNumber(Long poId) { return poRepository.findById(poId).map(PurchaseOrder::getPoNumber).orElse(null); }
+    private String trim(String v) { return v == null || v.isBlank() ? null : v.trim(); }
+    private BigDecimal nvl(BigDecimal v) { return v == null ? BigDecimal.ZERO : v; }
+}
