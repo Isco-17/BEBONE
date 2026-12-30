@@ -35,6 +35,13 @@ bebone:
       username: ${BEBONE_BOOTSTRAP_ADMIN_USERNAME:}
       password: ${BEBONE_BOOTSTRAP_ADMIN_PASSWORD:}
       full-name: ${BEBONE_BOOTSTRAP_ADMIN_NAME:System Administrator}
+  procurement:
+    operating-currency: ${BEBONE_PROCUREMENT_CURRENCY:UGX}
+    tax-rate-percent: ${BEBONE_PROCUREMENT_TAX_RATE:0}
+    high-value-threshold: ${BEBONE_PROCUREMENT_HIGH_VALUE_THRESHOLD:100000000}
+    allow-direct-purchase: ${BEBONE_PROCUREMENT_ALLOW_DIRECT_PURCHASE:true}
+    allow-over-delivery-override: ${BEBONE_PROCUREMENT_ALLOW_OVER_DELIVERY_OVERRIDE:true}
+    allow-posted-grn-reversal: ${BEBONE_PROCUREMENT_ALLOW_GRN_REVERSAL:true}
 
 management:
   endpoints:
