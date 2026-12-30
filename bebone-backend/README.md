@@ -1,19 +1,20 @@
-# BEBONE Backend — Milestone 4 Warehouse & Inventory Management
+# BEBONE Backend — Milestone 5 Procurement & Supplier Management
 
-Java 21, Spring Boot 3.5.7, PostgreSQL 17, Flyway, Maven (`./mvnw`), modular monolith. Extends the Milestone 3 security and product catalogue baseline.
+Java 21, Spring Boot 3.5.7, PostgreSQL 17, Flyway, Maven (`./mvnw`), modular monolith. Extends the Milestone 3 security/catalogue and Milestone 4 warehouse/inventory baseline.
 
 ## Implemented
 
 - **M3 foundation**: stateless HS256 JWT, rotating hashed refresh tokens, BCrypt(12), login rate limiting, RBAC and location scope, users/roles/permissions, locations/warehouses, categories/UOMs/products, append-only audit events, OpenAPI, Actuator health.
-- **M4.1 Warehouse/location master data**: warehouse description/address, unique warehouse codes, activate/deactivate (`PATCH /warehouses/{id}/status`), optional storage locations scoped to a parent warehouse, warehouse-scoped low-stock thresholds.
-- **M4.2 Warehouse access**: `user_warehouse_access` (VIEW/OPERATE) assigned per user, backend-enforced role + warehouse scope; explicit assignments narrow a user's location scope (and revocation removes access); global-scope users still require inventory permissions.
-- **M4.3 Inventory ledger**: append-only `stock_movements` with unique reference, signed `quantity_delta` NUMERIC(18,4), base UOM, source reference, reason, status (`POSTED`/`QUARANTINED`), actor, UTC timestamp, transfer/reversal links; PostgreSQL trigger blocks UPDATE/DELETE.
-- **M4.4 Stock operations**: receipts, issues, atomic multi-line transfers (same-warehouse rejected), returns with SELLABLE/DAMAGED/QUARANTINE disposition, authorised signed adjustments, reversal by appending opposite entry, stock counts (DRAFT → SUBMITTED → POSTED variances).
-- **M4.5 Balances and controls**: `stock_balances` projection with pessimistic `SELECT ... FOR UPDATE` row locking and `@Version`, negative-stock rejection (`409 INSUFFICIENT_STOCK`), `Idempotency-Key` duplicate-posting protection, ledger/balance reconciliation endpoint.
-- **M4.6 Reports and audit**: permission-scoped balances, paginated movement history, stock-on-hand, low-stock (product or warehouse threshold), CSV export, audit events for every warehouse, access, posting and approval action.
-- **M4.7 Quality**: 36 automated tests (unit, integration, authorisation, concurrency, immutability, audit), synthetic demo dataset/script, API docs and acceptance evidence.
+- **M4 warehouse & inventory**: warehouse and storage-location master data, warehouse VIEW/OPERATE access, append-only immutable stock ledger, receipts/issues/transfers/returns/adjustments/reversals/counts, pessimistic-locked balances, negative-stock rejection, `Idempotency-Key`, reconciliation and permission-scoped reports with CSV.
+- **M5.1 Supplier management**: unique supplier code and case-insensitive unique business/tax identifier, search, activate/deactivate, supplier-product links (supplier product code, lead time, preferred flag), audit events.
+- **M5.2 Purchase requisitions**: header/lines, draft/submit/approve/reject/return, strict no self-approval (including administrators), stage-tagged approval history.
+- **M5.3 Purchase orders**: unique `PO` references, server-side operating currency and configured tax calculation, line status tracking (`OPEN`/`PARTIALLY_RECEIVED`/`RECEIVED`/`CANCELLED`), approve/reject/issue/amend/reapprove/close/cancel, authorised direct purchase, high-value approval threshold, controlled amendment (reason + reapproval, cannot reduce below received), outstanding quantities.
+- **M5.4 Goods receiving**: `GRN` header/lines, warehouse OPERATE scope, delivered/accepted/rejected separation with rejection reasons, supplier delivery and invoice references, submit/post/reject, authorised over-delivery override, posted-GRN immutability and compensating reversal.
+- **M5.5 Inventory integration**: atomic GRN posting to the M4 ledger with only accepted quantities converted to product base UOM (`conversion_factor_to_base` + dimension check), `Idempotency-Key` duplicate-posting protection, pessimistic PO-row and line locking against concurrent over-receipt.
+- **M5.6 Reports and audit**: open/overdue POs, supplier history (ordered and received value), warehouse-scoped receipt summaries, outstanding quantities, approval-history API (`/api/v1/procurement/approval-events`) and append-only audit events.
+- **M5.7 Quality**: 56 automated tests (unit, integration, authorisation, concurrency, immutability, audit, DB constraints), synthetic demo dataset/script, OpenAPI docs and acceptance pack.
 
-Migrations `V1`–`V6` under `src/main/resources/db/migration`; `ddl-auto: validate` (no Hibernate auto-update). CI in `.github/workflows/ci.yml` runs `./mvnw -B verify`.
+Migrations `V1`–`V9` under `src/main/resources/db/migration`; `ddl-auto: validate` (no Hibernate auto-update). CI in `.github/workflows/ci.yml` runs `./mvnw -B verify`.
 
 ## Requirements
 JDK 21, Docker Engine / Docker Compose. Maven wrapper `./mvnw` is bundled.
@@ -39,16 +40,21 @@ BEBONE_BOOTSTRAP_ADMIN_NAME='System Administrator' \
 It runs once only when `users` is empty, BCrypt-hashes the password, assigns `SYSTEM_ADMINISTRATOR` (GLOBAL), and writes an audit event. Never enable in production; create the first admin via controlled ops procedure there.
 
 ### Environment variables
-`POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `SERVER_PORT`, `BEBONE_JWT_SECRET` (required in `prod`), `BEBONE_ISSUER`, `BEBONE_ACCESS_TOKEN_TTL`, `BEBONE_REFRESH_TOKEN_TTL`, `BEBONE_CORS_ORIGINS`, `BEBONE_LOGIN_RATE_LIMIT`, `BEBONE_BOOTSTRAP_ADMIN_ENABLED/USERNAME/PASSWORD/NAME`.
+`POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `SERVER_PORT`, `BEBONE_JWT_SECRET` (required in `prod`), `BEBONE_ISSUER`, `BEBONE_ACCESS_TOKEN_TTL`, `BEBONE_REFRESH_TOKEN_TTL`, `BEBONE_CORS_ORIGINS`, `BEBONE_LOGIN_RATE_LIMIT`, `BEBONE_BOOTSTRAP_ADMIN_ENABLED/USERNAME/PASSWORD/NAME`, `BEBONE_PROCUREMENT_CURRENCY`, `BEBONE_PROCUREMENT_TAX_RATE`, `BEBONE_PROCUREMENT_HIGH_VALUE_THRESHOLD`, `BEBONE_PROCUREMENT_ALLOW_DIRECT_PURCHASE`, `BEBONE_PROCUREMENT_ALLOW_OVER_DELIVERY_OVERRIDE`, `BEBONE_PROCUREMENT_ALLOW_GRN_REVERSAL`.
 
 ## API overview
 - Public: `GET /actuator/health`, `GET /actuator/info`, `/v3/api-docs`, `/swagger-ui.html`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`.
 - Auth: `GET /api/v1/auth/me`, `POST /api/v1/auth/logout`.
 - Admin: `/api/v1/users`, `/api/v1/roles`, `/api/v1/locations`, `/api/v1/warehouses`, `PATCH /api/v1/warehouses/{id}/status`.
 - Warehouse access & locations: `GET|POST /api/v1/warehouses/{id}/locations`, `PATCH /api/v1/warehouses/{id}/locations/{locId}/status`, `GET|POST /api/v1/warehouses/{id}/users`, `DELETE /api/v1/warehouses/{id}/users/{userId}`, `PUT /api/v1/warehouses/{id}/products/{productId}/low-stock-threshold`.
-- Catalogue: `/api/v1/categories`, `/api/v1/units-of-measure`, `/api/v1/products`.
+- Catalogue: `/api/v1/categories`, `/api/v1/units-of-measure` (supports `conversionFactorToBase` with matching `dimension`), `/api/v1/products`.
 - Inventory: `GET /api/v1/inventory/balances`, `GET /api/v1/inventory/movements`, `GET /api/v1/inventory/movements/{id}`, `POST /api/v1/inventory/receipts`, `POST /api/v1/inventory/issues`, `POST|GET /api/v1/inventory/transfers`, `POST /api/v1/inventory/adjustments`, `POST /api/v1/inventory/returns`, `POST /api/v1/inventory/movements/{id}/reverse`, `POST|GET /api/v1/inventory/counts`, `POST /api/v1/inventory/counts/{id}/submit`, `POST /api/v1/inventory/counts/{id}/post`, `GET /api/v1/inventory/reconciliation`. All POST endpoints accept `Idempotency-Key`.
-- Reports: `GET /api/v1/reports/inventory/stock-on-hand`, `GET /api/v1/reports/inventory/movement-history`, `GET /api/v1/reports/inventory/low-stock` (add `?format=csv` to export).
+- Suppliers: `/api/v1/suppliers` (with `businessIdentifier`), `PATCH /api/v1/suppliers/{id}/status`, `GET|POST /api/v1/suppliers/{id}/products`, `PUT|DELETE /api/v1/suppliers/{id}/products/{productId}`.
+- Requisitions: `/api/v1/purchase-requisitions`, `POST /api/v1/purchase-requisitions/{id}/submit`, `/approve`, `/reject`, `/return`.
+- Purchase orders: `/api/v1/purchase-orders`, `POST /api/v1/purchase-orders/{id}/submit`, `/approve`, `/reject`, `/issue`, `/amend`, `/close`, `/cancel`.
+- Goods receipts: `/api/v1/goods-receipts`, `POST /api/v1/goods-receipts/{id}/submit`, `/post` (accepts `Idempotency-Key`), `/reject`, `/reverse`.
+- Approval history: `GET /api/v1/procurement/approval-events` (filter by `documentType`, `documentId`).
+- Reports: `GET /api/v1/reports/inventory/stock-on-hand`, `GET /api/v1/reports/inventory/movement-history`, `GET /api/v1/reports/inventory/low-stock` (add `?format=csv`); `GET /api/v1/reports/procurement/open-orders`, `/overdue-deliveries`, `/supplier-history`, `/receipts`, `/outstanding-quantities`.
 - Audit: `GET /api/v1/audit-events` (read-only).
 
 ### Inventory permissions
@@ -61,6 +67,18 @@ It runs once only when `users` is empty, BCrypt-hashes the password, assigns `SY
 
 Warehouse scope is enforced in backend services: global users may access all warehouses but still need the relevant permission; users without explicit `user_warehouse_access` rows inherit their location scope; once a user has warehouse access rows, only active assigned warehouses (VIEW or OPERATE) are accessible.
 
+### Procurement permissions
+| Role | Procurement permissions |
+| --- | --- |
+| `SYSTEM_ADMINISTRATOR` | `supplier:read/manage`, `procurement:read/request/approve/manage/receive`, `procurement:direct_purchase`, `procurement:approve_high_value`, `procurement:override` (strict self-approval still enforced) |
+| `PROCUREMENT_OFFICER` | `supplier:read/manage`, `procurement:read/request/manage`, `procurement:direct_purchase` |
+| `PROCUREMENT_MANAGER` | `supplier:read`, `procurement:read/request/approve` (delegated approval, no direct purchase or stock receiving) |
+| `GENERAL_MANAGER` | `supplier:read`, `procurement:read/approve`, `procurement:approve_high_value`, `procurement:override` |
+| `INVENTORY_OFFICER` | `procurement:read/receive` (warehouse OPERATE scope required) |
+| `FINANCE_OFFICER` / `AUDITOR` | `supplier:read`, `procurement:read` (no mutations) |
+
+`procurement:override` authorises over-delivery overrides and posted GRN reversals; both require a recorded reason and are audited. Warehouse scope is enforced for GRN reads, creation, posting, rejection and reversal.
+
 ## Verification
 ```bash
 ./mvnw -B verify
@@ -68,7 +86,8 @@ Warehouse scope is enforced in backend services: global users may access all war
 Integration tests use Testcontainers (`postgres:17`) and are self-contained; Docker daemon must be running.
 
 ## Operations and handover
-- Demo scenario and synthetic dataset: `docs/M4_DEMO.md`, `docs/m4-demo.sh`
+- Milestone 5 demo scenario and synthetic dataset: `docs/M5_DEMO.md`, `docs/m5-demo.sh`
+- Milestone 5 acceptance checklist and test report: `docs/M5_ACCEPTANCE.md`
 - Backup/restore and known limitations: `docs/OPERATIONS.md`
-- Acceptance checklist, test report and deferred items: `docs/M4_ACCEPTANCE.md`
+- Milestone 4 demo script and acceptance: `docs/M4_DEMO.md`, `docs/m4-demo.sh`, `docs/M4_ACCEPTANCE.md`
 - Milestone 3 demo script: `docs/DEMO.md`
