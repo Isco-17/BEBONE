@@ -46,6 +46,7 @@ public abstract class IntegrationTestBase {
                     consignment_lines, consignments,
                     fulfilment_task_lines, fulfilment_tasks,
                     audit_events, password_reset_tokens, procurement_approval_events,
+                    payment_references, invoices,
                     sales_order_approval_events, sales_order_lines, sales_orders, product_prices, price_lists, customers,
                     goods_receipt_lines, goods_receipts,
                     purchase_order_lines, purchase_orders,
