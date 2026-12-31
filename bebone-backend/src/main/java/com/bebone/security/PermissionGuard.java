@@ -25,6 +25,10 @@ public class PermissionGuard {
         return principal().map(p -> p.permissions().contains(permission)).orElse(false);
     }
 
+    public boolean hasGlobalScope() {
+        return principal().map(BeboneUserDetails::globalScope).orElse(false);
+    }
+
     public boolean canAccessLocation(Long locationId) {
         if (locationId == null) return false;
         return principal().map(p -> p.globalScope() || p.locationScopes().contains(locationId)).orElse(false);

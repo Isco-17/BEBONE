@@ -59,6 +59,10 @@ bebone:
   localization:
     timezone: ${BEBONE_TIMEZONE:Africa/Kampala}
     currency: ${BEBONE_CURRENCY:UGX}
+    date-format: ${BEBONE_DATE_FORMAT:yyyy-MM-dd}
+    locale: ${BEBONE_LOCALE:en-UG}
+  finance:
+    reconciliation-enabled: ${BEBONE_FINANCE_RECONCILIATION_ENABLED:false}
 
 management:
   endpoints:
