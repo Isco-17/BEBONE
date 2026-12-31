@@ -40,7 +40,12 @@ public abstract class IntegrationTestBase {
     @BeforeEach
     void cleanDatabase() {
         jdbc.execute("""
-                TRUNCATE TABLE audit_events, procurement_approval_events,
+                TRUNCATE TABLE distribution_audit_events,
+                    return_case_lines, return_cases,
+                    proof_of_delivery, delivery_attempt_lines, delivery_attempts,
+                    consignment_lines, consignments,
+                    fulfilment_task_lines, fulfilment_tasks,
+                    audit_events, password_reset_tokens, procurement_approval_events,
                     sales_order_approval_events, sales_order_lines, sales_orders, product_prices, price_lists, customers,
                     goods_receipt_lines, goods_receipts,
                     purchase_order_lines, purchase_orders,

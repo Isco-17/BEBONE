@@ -43,6 +43,20 @@ public class IdempotencyService {
         operations.save(new InventoryOperation(trimmed, operationType, hash, resultReference, actorId()));
     }
 
+    public Optional<String> findExistingResult(String key, String operationType, Object payload) {
+        if (key == null || key.isBlank()) return Optional.empty();
+        String trimmed = key.trim();
+        if (trimmed.length() > 100) throw new IllegalArgumentException("Idempotency-Key must not exceed 100 characters");
+        String hash = hash(payload, operationType);
+        Optional<InventoryOperation> existing = operations.findByIdempotencyKey(trimmed);
+        if (existing.isEmpty()) return Optional.empty();
+        InventoryOperation operation = existing.get();
+        if (!operation.getRequestHash().equals(hash) || !operation.getOperationType().equals(operationType)) {
+            throw new ConflictException("Idempotency-Key was already used for a different request");
+        }
+        return Optional.of(operation.getResultReference());
+    }
+
     private String hash(Object payload, String operationType) {
         try {
             String serialized = operationType + ":" + objectMapper.writeValueAsString(payload);
