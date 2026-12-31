@@ -65,11 +65,30 @@ public class CategoryService {
         if (request.parentId() != null) {
             if (request.parentId().equals(id)) throw new IllegalArgumentException("Category cannot be its own parent");
             require(request.parentId());
+            assertNoCategoryCycle(id, request.parentId());
         }
         category.update(request.name().trim(), request.parentId());
         auditService.record("CATEGORY_UPDATED", "CATEGORY", String.valueOf(id),
                 "Category updated", Map.of("code", category.getCode()));
         return CategoryDtos.CategoryResponse.from(category);
+    }
+
+    @PreAuthorize("@permissions.has('catalog:manage')")
+    public CategoryDtos.CategoryResponse activate(Long id) {
+        Category category = require(id);
+        category.setActive(true);
+        auditService.record("CATEGORY_ACTIVATED", "CATEGORY", String.valueOf(id),
+                "Category activated", Map.of("code", category.getCode()));
+        return CategoryDtos.CategoryResponse.from(category);
+    }
+
+    private void assertNoCategoryCycle(Long id, Long parentId) {
+        java.util.Set<Long> visited = new java.util.HashSet<>();
+        Long current = parentId;
+        while (current != null && visited.add(current)) {
+            if (current.equals(id)) throw new ConflictException("Category hierarchy cycle detected");
+            current = categories.findById(current).map(Category::getParentId).orElse(null);
+        }
     }
 
     @PreAuthorize("@permissions.has('catalog:manage')")

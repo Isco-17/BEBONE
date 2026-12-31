@@ -31,7 +31,8 @@ public final class UserDtos {
         String fullName,
         User.Status status,
         List<RoleAssignmentResponse> roles,
-        java.time.OffsetDateTime createdAt
+        java.time.OffsetDateTime createdAt,
+        boolean mfaEnabled
     ) {
         public static UserResponse from(User user, List<UserRole> assignments) {
             return new UserResponse(user.getId(), user.getUsername(), user.getEmail(),
@@ -40,9 +41,31 @@ public final class UserDtos {
                             .map(a -> new RoleAssignmentResponse(a.getRole().getCode(),
                                     a.getScopeType(), a.getScopeId()))
                             .toList(),
-                    user.getCreatedAt());
+                    user.getCreatedAt(), user.isMfaEnabled());
         }
     }
+
+    public record UpdateUserRequest(
+        @Email @Size(max = 160) String email,
+        @NotBlank @Size(max = 160) String fullName
+    ) {}
+
+    public record CreateRoleRequest(
+        @NotBlank @Pattern(regexp = "[A-Za-z][A-Za-z0-9_]{2,59}") String code,
+        @NotBlank @Size(max = 120) String name,
+        @Size(max = 300) String description,
+        @NotNull List<@NotBlank String> permissionCodes
+    ) {}
+
+    public record UpdateRoleRequest(
+        @NotBlank @Size(max = 120) String name,
+        @Size(max = 300) String description,
+        List<String> permissionCodes
+    ) {}
+
+    public record RolePermissionsRequest(@NotNull List<String> permissionCodes) {}
+
+    public record PermissionResponse(Long id, String code, String description) {}
 
     public record RoleResponse(
         Long id,

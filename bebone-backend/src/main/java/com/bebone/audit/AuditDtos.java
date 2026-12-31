@@ -17,12 +17,17 @@ public final class AuditDtos {
         String summary,
         Map<String, Object> beforeAfterSummary,
         String ipAddress,
-        String correlationId
+        String correlationId,
+        String prevHash,
+        String entryHash
     ) {
         public static AuditEventResponse from(AuditEvent e) {
             return new AuditEventResponse(e.getId(), e.getActorId(), e.getActorUsername(), e.getAction(),
                     e.getEntityType(), e.getEntityId(), e.getOccurredAt(), e.getSummary(),
-                    e.getBeforeAfterSummary(), e.getIpAddress(), e.getCorrelationId());
+                    e.getBeforeAfterSummary(), e.getIpAddress(), e.getCorrelationId(),
+                    e.getPrevHash(), e.getEntryHash());
         }
     }
+
+    public record IntegrityReport(boolean valid, long checkedEvents, Long brokenAtId) {}
 }

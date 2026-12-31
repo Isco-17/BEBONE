@@ -31,6 +31,10 @@ public class LoginRateLimiter {
         }
     }
 
+    public void reset(String key) {
+        attempts.remove(key);
+    }
+
     private static class Window {
         Instant start;
         int count;

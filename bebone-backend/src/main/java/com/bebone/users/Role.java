@@ -1,6 +1,8 @@
 package com.bebone.users;
 
 import jakarta.persistence.*;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 @Entity
@@ -20,9 +22,25 @@ public class Role {
         joinColumns = @JoinColumn(name = "role_id"),
         inverseJoinColumns = @JoinColumn(name = "permission_id")
     )
-    private List<Permission> permissions = List.of();
+    private List<Permission> permissions = new ArrayList<>();
 
     protected Role() {}
+
+    public Role(String code, String name, String description) {
+        this.code = code;
+        this.name = name;
+        this.description = description;
+    }
+
+    public void updateDetails(String name, String description) {
+        this.name = name;
+        this.description = description;
+    }
+
+    public void replacePermissions(Collection<Permission> newPermissions) {
+        this.permissions.clear();
+        this.permissions.addAll(newPermissions);
+    }
 
     public Long getId() { return id; }
     public String getCode() { return code; }

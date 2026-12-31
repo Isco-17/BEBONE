@@ -44,6 +44,9 @@ public class InventoryUomService {
         UnitOfMeasure source = uomId == null || Objects.equals(uomId, base.getId())
                 ? base
                 : units.findById(uomId).orElseThrow(() -> new NotFoundException("Unit of measure not found"));
+        if (!base.isActive() || !source.isActive()) {
+            throw new IllegalArgumentException("Unit of measure is inactive and cannot be used for new transactions");
+        }
         requireMatchingDimension(base, source);
         if (Objects.equals(source.getId(), base.getId())) return quantity;
 

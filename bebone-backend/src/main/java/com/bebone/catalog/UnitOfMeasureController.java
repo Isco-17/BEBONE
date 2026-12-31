@@ -22,8 +22,9 @@ public class UnitOfMeasureController {
     @Operation(summary = "Search units of measure (permission: catalog:read)")
     public PageResponse<UnitOfMeasureDtos.UnitResponse> list(
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) Boolean active,
             @PageableDefault(size = 20, sort = "code", direction = Sort.Direction.ASC) Pageable pageable) {
-        return service.list(q, pageable);
+        return service.list(q, active, pageable);
     }
 
     @GetMapping("/{id}")
@@ -40,4 +41,10 @@ public class UnitOfMeasureController {
             @Valid @RequestBody UnitOfMeasureDtos.UpdateUnitRequest request) {
         return service.update(id, request);
     }
+
+    @PostMapping("/{id}/deactivate")
+    public UnitOfMeasureDtos.UnitResponse deactivate(@PathVariable Long id) { return service.deactivate(id); }
+
+    @PostMapping("/{id}/activate")
+    public UnitOfMeasureDtos.UnitResponse activate(@PathVariable Long id) { return service.activate(id); }
 }

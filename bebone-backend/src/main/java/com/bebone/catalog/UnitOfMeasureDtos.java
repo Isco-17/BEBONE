@@ -32,10 +32,10 @@ public final class UnitOfMeasureDtos {
     }
 
     public record UnitResponse(Long id, String code, String name, String dimension,
-                               BigDecimal conversionFactorToBase) {
+                               BigDecimal conversionFactorToBase, boolean active) {
         public static UnitResponse from(UnitOfMeasure u) {
             return new UnitResponse(u.getId(), u.getCode(), u.getName(), u.getDimension(),
-                    u.getConversionFactorToBase());
+                    u.getConversionFactorToBase(), u.isActive());
         }
     }
 }

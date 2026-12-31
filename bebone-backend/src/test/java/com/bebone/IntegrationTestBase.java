@@ -65,6 +65,7 @@ public abstract class IntegrationTestBase {
                     "spring.datasource.password=" + POSTGRES.getPassword(),
                     "bebone.security.jwt-secret=integration-test-signing-secret-at-least-32-chars",
                     "bebone.security.login-rate-limit-per-minute=3",
+                    "bebone.security.api-rate-limit-per-minute=1000000",
                     "bebone.security.bootstrap.enabled=false"
             ).applyTo(context.getEnvironment());
         }

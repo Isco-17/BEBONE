@@ -27,11 +27,13 @@ public class AuthService {
     private final RefreshTokenService refreshTokens;
     private final LoginRateLimiter rateLimiter;
     private final AuditService auditService;
+    private final TotpService totpService;
 
     public AuthService(UserRepository users, UserRoleRepository userRoles,
                        BeboneUserDetailsService userDetailsService, PasswordEncoder passwordEncoder,
                        JwtService jwtService, RefreshTokenService refreshTokens,
-                       LoginRateLimiter rateLimiter, AuditService auditService) {
+                       LoginRateLimiter rateLimiter, AuditService auditService,
+                       TotpService totpService) {
         this.users = users;
         this.userRoles = userRoles;
         this.userDetailsService = userDetailsService;
@@ -40,9 +42,10 @@ public class AuthService {
         this.refreshTokens = refreshTokens;
         this.rateLimiter = rateLimiter;
         this.auditService = auditService;
+        this.totpService = totpService;
     }
 
-    public TokenResponse login(LoginRequest request, HttpServletRequest httpRequest) {
+    public Object login(LoginRequest request, HttpServletRequest httpRequest) {
         String rateKey = clientIp(httpRequest) + "|" + request.username().toLowerCase();
         if (!rateLimiter.allow(rateKey)) {
             auditService.record(null, request.username(), "LOGIN_RATE_LIMITED", "SECURITY", null,
@@ -73,8 +76,21 @@ public class AuthService {
                     String.valueOf(user.getId()), "Invalid password", null);
             throw new BadCredentialsException("Invalid username or password");
         }
+        if (user.isMfaEnabled()) {
+            if (request.mfaCode() == null || request.mfaCode().isBlank()) {
+                return new AuthDtos.MfaChallengeResponse(true, "Multi-factor authentication code required");
+            }
+            if (!totpService.verifyCode(user.getMfaSecret(), request.mfaCode(), java.time.Instant.now())) {
+                user.recordFailedLogin(MAX_FAILED_LOGINS, LOCK_MINUTES, now);
+                users.save(user);
+                auditService.record(user.getId(), user.getUsername(), "LOGIN_MFA_FAILED", "SECURITY",
+                        String.valueOf(user.getId()), "Invalid multi-factor authentication code", null);
+                throw new BadCredentialsException("Invalid multi-factor authentication code");
+            }
+        }
         user.recordSuccessfulLogin(now);
         users.save(user);
+        rateLimiter.reset(rateKey);
         BeboneUserDetails principal = userDetailsService.loadUserByUsername(user.getUsername());
         String accessToken = jwtService.generateAccessToken(principal);
         String refreshToken = refreshTokens.issue(user).rawToken();

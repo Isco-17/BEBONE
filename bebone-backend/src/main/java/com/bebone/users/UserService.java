@@ -4,10 +4,13 @@ import com.bebone.audit.AuditService;
 import com.bebone.common.ConflictException;
 import com.bebone.common.NotFoundException;
 import com.bebone.common.PageResponse;
+import com.bebone.common.ForbiddenException;
 import com.bebone.locations.Location;
 import com.bebone.locations.LocationRepository;
+import com.bebone.security.AuthDtos;
 import com.bebone.security.BeboneUserDetails;
 import com.bebone.security.PasswordPolicy;
+import com.bebone.security.PermissionGuard;
 import com.bebone.security.RefreshTokenService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -18,30 +21,38 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 @Service
 @Transactional
 public class UserService {
     private final UserRepository users;
     private final RoleRepository roles;
+    private final PermissionRepository permissionRepo;
     private final UserRoleRepository userRoles;
     private final LocationRepository locations;
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenService refreshTokens;
     private final AuditService auditService;
+    private final PermissionGuard permissions;
 
-    public UserService(UserRepository users, RoleRepository roles, UserRoleRepository userRoles,
-                       LocationRepository locations, PasswordEncoder passwordEncoder,
-                       RefreshTokenService refreshTokens, AuditService auditService) {
+    public UserService(UserRepository users, RoleRepository roles, PermissionRepository permissionRepo,
+                       UserRoleRepository userRoles, LocationRepository locations,
+                       PasswordEncoder passwordEncoder, RefreshTokenService refreshTokens,
+                       AuditService auditService, PermissionGuard permissions) {
         this.users = users;
         this.roles = roles;
+        this.permissionRepo = permissionRepo;
         this.userRoles = userRoles;
         this.locations = locations;
         this.passwordEncoder = passwordEncoder;
         this.refreshTokens = refreshTokens;
         this.auditService = auditService;
+        this.permissions = permissions;
     }
 
     @PreAuthorize("@permissions.has('user:read')")
@@ -121,6 +132,134 @@ public class UserService {
                 Map.of("username", user.getUsername(), "roles", assignmentsRequest.stream()
                         .map(UserDtos.RoleAssignmentRequest::roleCode).toList()));
         return UserDtos.UserResponse.from(user, userRoles.findByUserId(id));
+    }
+
+    @PreAuthorize("@permissions.has('user:manage')")
+    public UserDtos.UserResponse update(Long id, UserDtos.UpdateUserRequest request) {
+        User user = requireUser(id);
+        String email = blankToNull(request.email());
+        String previousEmail = user.getEmail();
+        if (email != null) {
+            var existing = users.findByEmailIgnoreCase(email);
+            if (existing.isPresent() && !existing.get().getId().equals(id)) {
+                throw new ConflictException("Email already exists");
+            }
+        }
+        user.setEmail(email);
+        user.setFullName(request.fullName().trim());
+        users.save(user);
+        auditService.record("USER_UPDATED", "USER", String.valueOf(id), "User profile updated",
+                Map.of("username", user.getUsername(),
+                        "previousEmail", previousEmail == null ? "" : previousEmail,
+                        "email", email == null ? "" : email));
+        return UserDtos.UserResponse.from(user, userRoles.findByUserId(id));
+    }
+
+    public AuthDtos.MessageResponse changePassword(Long id, AuthDtos.ChangePasswordRequest request) {
+        Long currentId = currentUserId();
+        boolean self = Objects.equals(currentId, id);
+        boolean admin = permissions.has("user:manage");
+        if (!self && !admin) {
+            throw new ForbiddenException("You can only change your own password");
+        }
+        PasswordPolicy.validate(request.newPassword());
+        User user = requireUser(id);
+        if (self) {
+            if (request.currentPassword() == null
+                    || !passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+                throw new IllegalArgumentException("Current password is incorrect");
+            }
+        }
+        if (passwordEncoder.matches(request.newPassword(), user.getPasswordHash())) {
+            throw new IllegalArgumentException("New password must differ from the current password");
+        }
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.invalidateTokens();
+        user.clearLockout();
+        users.save(user);
+        refreshTokens.revokeAllForUser(id);
+        String action = self ? "PASSWORD_CHANGED" : "PASSWORD_RESET_BY_ADMIN";
+        auditService.record(action, "SECURITY", String.valueOf(id),
+                self ? "User changed own password" : "Administrator reset user password",
+                Map.of("username", user.getUsername(), "targetUserId", String.valueOf(id)));
+        return new AuthDtos.MessageResponse("Password updated; existing sessions have been revoked");
+    }
+
+    @PreAuthorize("@permissions.has('role:read')")
+    @Transactional(readOnly = true)
+    public List<UserDtos.PermissionResponse> listPermissions() {
+        return permissionRepo.findAll(org.springframework.data.domain.Sort.by("code")).stream()
+                .map(p -> new UserDtos.PermissionResponse(p.getId(), p.getCode(), p.getDescription()))
+                .toList();
+    }
+
+    @PreAuthorize("@permissions.has('role:manage')")
+    public UserDtos.RoleResponse createRole(UserDtos.CreateRoleRequest request) {
+        String code = request.code().trim().toUpperCase();
+        if (roles.findByCode(code).isPresent()) {
+            throw new ConflictException("Role code already exists");
+        }
+        List<Permission> resolved = resolvePermissions(request.permissionCodes());
+        Role role = roles.save(new Role(code, request.name().trim(), blankToNull(request.description())));
+        role.replacePermissions(resolved);
+        roles.save(role);
+        auditService.record("ROLE_CREATED", "ROLE", String.valueOf(role.getId()), "Custom role created",
+                Map.of("code", code, "permissions", permissionCodes(role)));
+        return UserDtos.RoleResponse.from(role);
+    }
+
+    @PreAuthorize("@permissions.has('role:manage')")
+    public UserDtos.RoleResponse updateRole(Long id, UserDtos.UpdateRoleRequest request) {
+        Role role = roles.findById(id).orElseThrow(() -> new NotFoundException("Role not found"));
+        role.updateDetails(request.name().trim(), blankToNull(request.description()));
+        if (request.permissionCodes() != null) {
+            applyPermissions(role, request.permissionCodes());
+        }
+        roles.save(role);
+        auditService.record("ROLE_UPDATED", "ROLE", String.valueOf(id), "Role updated",
+                Map.of("code", role.getCode(), "permissions", permissionCodes(role)));
+        return UserDtos.RoleResponse.from(role);
+    }
+
+    @PreAuthorize("@permissions.has('role:manage')")
+    public UserDtos.RoleResponse replaceRolePermissions(Long id, UserDtos.RolePermissionsRequest request) {
+        Role role = roles.findById(id).orElseThrow(() -> new NotFoundException("Role not found"));
+        List<String> before = permissionCodes(role);
+        applyPermissions(role, request.permissionCodes());
+        roles.save(role);
+        auditService.record("ROLE_PERMISSIONS_UPDATED", "ROLE", String.valueOf(id),
+                "Role permission matrix updated",
+                Map.of("code", role.getCode(), "before", before, "after", permissionCodes(role)));
+        return UserDtos.RoleResponse.from(role);
+    }
+
+    private void applyPermissions(Role role, List<String> codes) {
+        List<Permission> resolved = resolvePermissions(codes);
+        Set<String> after = resolved.stream().map(Permission::getCode).collect(java.util.stream.Collectors.toSet());
+        if ("SYSTEM_ADMINISTRATOR".equals(role.getCode())
+                && (!after.contains("user:manage") || !after.contains("role:manage"))) {
+            throw new ConflictException("SYSTEM_ADMINISTRATOR must retain user:manage and role:manage permissions");
+        }
+        role.replacePermissions(resolved);
+    }
+
+    private List<Permission> resolvePermissions(List<String> codes) {
+        if (codes == null) return List.of();
+        Set<String> unique = new LinkedHashSet<>();
+        for (String code : codes) {
+            if (code != null && !code.isBlank()) unique.add(code.trim());
+        }
+        List<Permission> result = new ArrayList<>();
+        for (String code : unique) {
+            Permission permission = permissionRepo.findByCode(code)
+                    .orElseThrow(() -> new IllegalArgumentException("Permission not found: " + code));
+            result.add(permission);
+        }
+        return result;
+    }
+
+    private List<String> permissionCodes(Role role) {
+        return role.getPermissions().stream().map(Permission::getCode).sorted().toList();
     }
 
     private UserDtos.UserResponse changeStatus(Long id, User.Status status, String action) {

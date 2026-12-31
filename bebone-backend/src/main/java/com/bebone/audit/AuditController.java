@@ -30,4 +30,8 @@ public class AuditController {
             @PageableDefault(size = 20) Pageable pageable) {
         return service.search(actorId, action, entityType, entityId, from, to, pageable);
     }
+
+    @GetMapping("/verify-integrity")
+    @Operation(summary = "Verify the append-only hash chain of audit events (permission: audit:read)")
+    public AuditDtos.IntegrityReport verifyIntegrity() { return service.verifyIntegrity(); }
 }

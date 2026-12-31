@@ -29,6 +29,12 @@ public class User {
     private long tokenVersion;
     @Column(name = "last_login_at")
     private OffsetDateTime lastLoginAt;
+    @Column(name = "mfa_enabled", nullable = false)
+    private boolean mfaEnabled;
+    @Column(name = "mfa_secret", length = 64)
+    private String mfaSecret;
+    @Column(name = "mfa_pending_secret", length = 64)
+    private String mfaPendingSecret;
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
     @Column(name = "updated_at", nullable = false)
@@ -59,10 +65,32 @@ public class User {
     public long getTokenVersion() { return tokenVersion; }
     public OffsetDateTime getLastLoginAt() { return lastLoginAt; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
+    public boolean isMfaEnabled() { return mfaEnabled; }
+    public String getMfaSecret() { return mfaSecret; }
+    public String getMfaPendingSecret() { return mfaPendingSecret; }
 
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
     public void setFullName(String fullName) { this.fullName = fullName; }
     public void setEmail(String email) { this.email = email; }
+
+    public void startMfaEnrollment(String pendingSecret) { this.mfaPendingSecret = pendingSecret; }
+
+    public void enableMfa() {
+        this.mfaSecret = this.mfaPendingSecret;
+        this.mfaPendingSecret = null;
+        this.mfaEnabled = true;
+    }
+
+    public void disableMfa() {
+        this.mfaEnabled = false;
+        this.mfaSecret = null;
+        this.mfaPendingSecret = null;
+    }
+
+    public void clearLockout() {
+        this.failedLoginAttempts = 0;
+        this.lockedUntil = null;
+    }
 
     public void recordFailedLogin(int maxAttempts, int lockMinutes, OffsetDateTime now) {
         this.failedLoginAttempts++;

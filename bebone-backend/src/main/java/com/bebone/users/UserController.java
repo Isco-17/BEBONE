@@ -57,4 +57,43 @@ public class UserController {
     @GetMapping("/roles")
     @Operation(summary = "List roles and their permissions (permission: role:read)")
     public List<UserDtos.RoleResponse> roles() { return service.listRoles(); }
+
+    @GetMapping("/permissions")
+    @Operation(summary = "List all permissions (permission: role:read)")
+    public List<UserDtos.PermissionResponse> permissions() { return service.listPermissions(); }
+
+    @PutMapping("/users/{id}")
+    @Operation(summary = "Update user profile details (permission: user:manage)")
+    public UserDtos.UserResponse update(@PathVariable Long id,
+            @Valid @RequestBody UserDtos.UpdateUserRequest request) {
+        return service.update(id, request);
+    }
+
+    @PostMapping("/users/{id}/password")
+    @Operation(summary = "Change own password (with current password) or reset another user's password (user:manage)")
+    public com.bebone.security.AuthDtos.MessageResponse changePassword(@PathVariable Long id,
+            @Valid @RequestBody com.bebone.security.AuthDtos.ChangePasswordRequest request) {
+        return service.changePassword(id, request);
+    }
+
+    @PostMapping("/roles")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Create a custom role (permission: role:manage)")
+    public UserDtos.RoleResponse createRole(@Valid @RequestBody UserDtos.CreateRoleRequest request) {
+        return service.createRole(request);
+    }
+
+    @PutMapping("/roles/{id}")
+    @Operation(summary = "Update role details and optionally permissions (permission: role:manage)")
+    public UserDtos.RoleResponse updateRole(@PathVariable Long id,
+            @Valid @RequestBody UserDtos.UpdateRoleRequest request) {
+        return service.updateRole(id, request);
+    }
+
+    @PutMapping("/roles/{id}/permissions")
+    @Operation(summary = "Replace a role's permission matrix (permission: role:manage)")
+    public UserDtos.RoleResponse replaceRolePermissions(@PathVariable Long id,
+            @Valid @RequestBody UserDtos.RolePermissionsRequest request) {
+        return service.replaceRolePermissions(id, request);
+    }
 }

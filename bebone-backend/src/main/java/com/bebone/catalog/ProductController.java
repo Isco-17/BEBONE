@@ -24,8 +24,9 @@ public class ProductController {
             @RequestParam(required = false) String q,
             @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) Boolean active,
+            @RequestParam(required = false) Product.TrackingPolicy trackingPolicy,
             @PageableDefault(size = 20, sort = "sku", direction = Sort.Direction.ASC) Pageable pageable) {
-        return service.list(q, categoryId, active, pageable);
+        return service.list(q, categoryId, active, trackingPolicy, pageable);
     }
 
     @GetMapping("/{id}")
@@ -37,6 +38,11 @@ public class ProductController {
 
     @PutMapping("/{id}")
     public ProductResponse update(@PathVariable Long id, @Valid @RequestBody ProductRequest request) {
+        return service.update(id, request);
+    }
+
+    @PatchMapping("/{id}")
+    public ProductResponse patch(@PathVariable Long id, @Valid @RequestBody ProductRequest request) {
         return service.update(id, request);
     }
 

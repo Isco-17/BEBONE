@@ -13,8 +13,28 @@ import java.time.OffsetDateTime;
 @Service
 public class AuditQueryService {
     private final AuditEventRepository auditEvents;
+    private final AuditService auditService;
 
-    public AuditQueryService(AuditEventRepository auditEvents) { this.auditEvents = auditEvents; }
+    public AuditQueryService(AuditEventRepository auditEvents, AuditService auditService) {
+        this.auditEvents = auditEvents;
+        this.auditService = auditService;
+    }
+
+    @PreAuthorize("@permissions.has('audit:read')")
+    @Transactional(readOnly = true)
+    public AuditDtos.IntegrityReport verifyIntegrity() {
+        java.util.List<AuditEvent> events = auditEvents.findAll(Sort.by("id"));
+        String expectedPrev = null;
+        for (AuditEvent event : events) {
+            String computed = auditService.computeHash(event.getPrevHash(), event);
+            boolean linked = expectedPrev == null || java.util.Objects.equals(expectedPrev, event.getPrevHash());
+            if (!computed.equals(event.getEntryHash()) || !linked) {
+                return new AuditDtos.IntegrityReport(false, events.size(), event.getId());
+            }
+            expectedPrev = event.getEntryHash();
+        }
+        return new AuditDtos.IntegrityReport(true, events.size(), null);
+    }
 
     @PreAuthorize("@permissions.has('audit:read')")
     @Transactional(readOnly = true)

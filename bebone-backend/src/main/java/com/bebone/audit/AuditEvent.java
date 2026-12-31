@@ -32,6 +32,10 @@ public class AuditEvent {
     private String ipAddress;
     @Column(name = "correlation_id", length = 80)
     private String correlationId;
+    @Column(name = "prev_hash", length = 64, updatable = false)
+    private String prevHash;
+    @Column(name = "entry_hash", length = 64, updatable = false)
+    private String entryHash;
 
     protected AuditEvent() {}
 
@@ -42,12 +46,21 @@ public class AuditEvent {
         this.action = action;
         this.entityType = entityType;
         this.entityId = entityId;
-        this.occurredAt = OffsetDateTime.now(java.time.ZoneOffset.UTC);
+        this.occurredAt = OffsetDateTime.now(java.time.ZoneOffset.UTC)
+                .truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         this.summary = summary;
         this.beforeAfterSummary = beforeAfterSummary;
         this.ipAddress = ipAddress;
         this.correlationId = correlationId;
     }
+
+    public void assignChainHashes(String prevHash, String entryHash) {
+        this.prevHash = prevHash;
+        this.entryHash = entryHash;
+    }
+
+    public String getPrevHash() { return prevHash; }
+    public String getEntryHash() { return entryHash; }
 
     public Long getId() { return id; }
     public Long getActorId() { return actorId; }

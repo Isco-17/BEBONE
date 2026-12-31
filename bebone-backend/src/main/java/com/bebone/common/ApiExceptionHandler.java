@@ -44,6 +44,28 @@ public class ApiExceptionHandler {
         return error(HttpStatus.BAD_REQUEST, "BAD_REQUEST", "Malformed request payload or parameter");
     }
 
+    @ExceptionHandler(jakarta.validation.ConstraintViolationException.class)
+    ResponseEntity<ApiError> constraintViolation(jakarta.validation.ConstraintViolationException ex) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        ex.getConstraintViolations().forEach(v ->
+                fields.putIfAbsent(v.getPropertyPath().toString(), v.getMessage()));
+        return error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
+                "One or more request parameters are invalid", fields);
+    }
+
+    @ExceptionHandler(org.springframework.web.bind.MissingServletRequestParameterException.class)
+    ResponseEntity<ApiError> missingParameter(org.springframework.web.bind.MissingServletRequestParameterException ex) {
+        return error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
+                "Required request parameter is missing: " + ex.getParameterName(),
+                Map.of(ex.getParameterName(), "must not be null"));
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    ResponseEntity<ApiError> unsupportedMediaType(org.springframework.web.HttpMediaTypeNotSupportedException ex) {
+        return error(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE",
+                "Content type is not supported by this endpoint");
+    }
+
     @ExceptionHandler(NotFoundException.class)
     ResponseEntity<ApiError> notFound(NotFoundException ex) {
         return error(HttpStatus.NOT_FOUND, "NOT_FOUND", ex.getMessage());

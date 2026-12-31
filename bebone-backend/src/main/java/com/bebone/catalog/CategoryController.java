@@ -44,4 +44,7 @@ public class CategoryController {
 
     @PostMapping("/{id}/deactivate")
     public CategoryDtos.CategoryResponse deactivate(@PathVariable Long id) { return service.deactivate(id); }
+
+    @PostMapping("/{id}/activate")
+    public CategoryDtos.CategoryResponse activate(@PathVariable Long id) { return service.activate(id); }
 }

@@ -12,9 +12,15 @@ spring:
     properties:
       hibernate:
         format_sql: true
+        jdbc:
+          time_zone: UTC
   flyway:
     enabled: true
     locations: classpath:db/migration
+  data:
+    web:
+      pageable:
+        max-page-size: 200
   jackson:
     serialization:
       write-dates-as-timestamps: false
@@ -30,6 +36,9 @@ bebone:
     refresh-token-ttl: ${BEBONE_REFRESH_TOKEN_TTL:P7D}
     cors-allowed-origins: ${BEBONE_CORS_ORIGINS:http://localhost:3000,http://localhost:5173}
     login-rate-limit-per-minute: ${BEBONE_LOGIN_RATE_LIMIT:10}
+    api-rate-limit-per-minute: ${BEBONE_API_RATE_LIMIT:2000}
+    require-https: ${BEBONE_REQUIRE_HTTPS:false}
+    password-reset-expose-token: ${BEBONE_PASSWORD_RESET_EXPOSE_TOKEN:true}
     bootstrap:
       enabled: ${BEBONE_BOOTSTRAP_ADMIN_ENABLED:false}
       username: ${BEBONE_BOOTSTRAP_ADMIN_USERNAME:}
@@ -42,6 +51,14 @@ bebone:
     allow-direct-purchase: ${BEBONE_PROCUREMENT_ALLOW_DIRECT_PURCHASE:true}
     allow-over-delivery-override: ${BEBONE_PROCUREMENT_ALLOW_OVER_DELIVERY_OVERRIDE:true}
     allow-posted-grn-reversal: ${BEBONE_PROCUREMENT_ALLOW_GRN_REVERSAL:true}
+  sales:
+    operating-currency: ${BEBONE_SALES_CURRENCY:UGX}
+    tax-rate-percent: ${BEBONE_SALES_TAX_RATE:0}
+    approval-threshold: ${BEBONE_SALES_APPROVAL_THRESHOLD:100000000}
+    allow-negative-stock: ${BEBONE_SALES_ALLOW_NEGATIVE_STOCK:false}
+  localization:
+    timezone: ${BEBONE_TIMEZONE:Africa/Kampala}
+    currency: ${BEBONE_CURRENCY:UGX}
 
 management:
   endpoints:
@@ -63,3 +80,4 @@ server:
   error:
     include-message: never
   port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework

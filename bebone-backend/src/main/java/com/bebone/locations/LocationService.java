@@ -72,6 +72,7 @@ public class LocationService {
             }
             requireLocation(request.parentLocationId());
             requireLocationAccess(request.parentLocationId());
+            assertNoLocationCycle(id, request.parentLocationId());
         }
         location.update(request.name().trim(), request.type().trim(), request.parentLocationId());
         auditService.record("LOCATION_UPDATED", "LOCATION", String.valueOf(id),
@@ -134,6 +135,15 @@ public class LocationService {
         auditService.record("WAREHOUSE_DEACTIVATED", "WAREHOUSE", String.valueOf(id),
                 "Warehouse deactivated", Map.of("code", warehouse.getCode()));
         return LocationDtos.WarehouseResponse.from(warehouse);
+    }
+
+    private void assertNoLocationCycle(Long id, Long parentLocationId) {
+        java.util.Set<Long> visited = new java.util.HashSet<>();
+        Long current = parentLocationId;
+        while (current != null && visited.add(current)) {
+            if (current.equals(id)) throw new ConflictException("Location hierarchy cycle detected");
+            current = locations.findById(current).map(Location::getParentLocationId).orElse(null);
+        }
     }
 
     private List<Location> permittedLocations() {

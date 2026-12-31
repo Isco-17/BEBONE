@@ -16,6 +16,8 @@ public class UnitOfMeasure {
     private String dimension;
     @Column(name = "conversion_factor_to_base", nullable = false, precision = 18, scale = 6)
     private BigDecimal conversionFactorToBase = BigDecimal.ONE;
+    @Column(nullable = false)
+    private boolean active = true;
 
     protected UnitOfMeasure() {}
 
@@ -35,6 +37,8 @@ public class UnitOfMeasure {
     public String getName() { return name; }
     public String getDimension() { return dimension; }
     public BigDecimal getConversionFactorToBase() { return conversionFactorToBase; }
+    public boolean isActive() { return active; }
+    public void setActive(boolean active) { this.active = active; }
 
     public void update(String name, String dimension) {
         this.name = name;

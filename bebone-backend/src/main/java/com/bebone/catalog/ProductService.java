@@ -36,6 +36,13 @@ public class ProductService {
     @PreAuthorize("@permissions.has('catalog:read')")
     @Transactional(readOnly = true)
     public PageResponse<ProductResponse> list(String q, Long categoryId, Boolean active, Pageable pageable) {
+        return list(q, categoryId, active, null, pageable);
+    }
+
+    @PreAuthorize("@permissions.has('catalog:read')")
+    @Transactional(readOnly = true)
+    public PageResponse<ProductResponse> list(String q, Long categoryId, Boolean active,
+                                              Product.TrackingPolicy trackingPolicy, Pageable pageable) {
         org.springframework.data.jpa.domain.Specification<Product> spec = (root, query, cb) -> {
             var predicates = new java.util.ArrayList<jakarta.persistence.criteria.Predicate>();
             if (q != null && !q.isBlank()) {
@@ -45,6 +52,7 @@ public class ProductService {
             }
             if (categoryId != null) predicates.add(cb.equal(root.get("category").get("id"), categoryId));
             if (active != null) predicates.add(cb.equal(root.get("active"), active));
+            if (trackingPolicy != null) predicates.add(cb.equal(root.get("trackingPolicy"), trackingPolicy));
             return cb.and(predicates.toArray(new jakarta.persistence.criteria.Predicate[0]));
         };
         Page<Product> page = products.findAll(spec, pageable);
@@ -62,8 +70,7 @@ public class ProductService {
         String sku = request.sku().trim().toUpperCase();
         if (products.existsBySkuIgnoreCase(sku)) throw new ConflictException("SKU already exists");
         Category category = requireActiveCategory(request.categoryId());
-        UnitOfMeasure unit = units.findById(request.baseUomId())
-                .orElseThrow(() -> new IllegalArgumentException("Unit of measure not found"));
+        UnitOfMeasure unit = requireActiveUnit(request.baseUomId());
         Product saved = products.save(new Product(sku, request.name().trim(), request.description(),
                 category, unit, request.trackingPolicy(), request.lowStockThreshold()));
         auditService.record("PRODUCT_CREATED", "PRODUCT", String.valueOf(saved.getId()),
@@ -79,8 +86,7 @@ public class ProductService {
             throw new ConflictException("SKU already exists");
         }
         Category category = requireActiveCategory(request.categoryId());
-        UnitOfMeasure unit = units.findById(request.baseUomId())
-                .orElseThrow(() -> new IllegalArgumentException("Unit of measure not found"));
+        UnitOfMeasure unit = requireActiveUnit(request.baseUomId());
         product.update(request.name().trim(), request.description(), category, unit,
                 request.trackingPolicy(), request.lowStockThreshold());
         auditService.record("PRODUCT_UPDATED", "PRODUCT", String.valueOf(id),
@@ -113,6 +119,13 @@ public class ProductService {
         if (!require(productId).isActive()) {
             throw new ConflictException("Inactive product cannot be used for new transactions");
         }
+    }
+
+    private UnitOfMeasure requireActiveUnit(Long id) {
+        UnitOfMeasure unit = units.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Unit of measure not found"));
+        if (!unit.isActive()) throw new IllegalArgumentException("Unit of measure is inactive");
+        return unit;
     }
 
     private Category requireActiveCategory(Long id) {
