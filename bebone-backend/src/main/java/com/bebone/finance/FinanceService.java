@@ -247,6 +247,32 @@ public class FinanceService {
                 localization.getCurrency(), localization.getTimezone());
     }
 
+    @PreAuthorize("@permissions.has('finance:read')")
+    @Transactional(readOnly = true)
+    public java.util.Map<String, Object> readiness() {
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("nonStatutory", true);
+        out.put("label", ReportExportService.NON_STATUTORY_LABEL);
+        out.put("currency", localization.getCurrency());
+        out.put("timezone", localization.getTimezone());
+        out.put("reconciliationEnabled", properties.isReconciliationEnabled());
+        out.put("implementedReports", java.util.List.of(
+                "sales-summary","sales-by-product","procurement-summary","inventory-position","inventory-valuation",
+                "returns-summary","distribution-summary","management-dashboard","finance-invoices","finance-payment-references"));
+        out.put("knownLimitations", java.util.List.of(
+                "No general ledger/chart of accounts/journals/statutory financial statements.",
+                "No bank feed, payment execution, or gateway integration.",
+                "Customer/supplier balances are not published as authoritative without approved complete settlement scope.",
+                "Inventory valuation uses weighted-average posted receipt cost only where receipt cost exists; missing costs are disclosed as UNVALUED.",
+                "Tax treatment is configuration-driven and must be confirmed by finance owner before external use."));
+        out.put("kpiDefinitions", java.util.Map.of(
+                "grossSales", "APPROVED/PARTIALLY_FULFILLED/FULFILLED/CLOSED sales orders; excludes draft/submitted/rejected/cancelled.",
+                "netSales", "Gross sales value minus return value (discounts already reflected in line totals).",
+                "openPurchaseCommitment", "Ordered value minus received value for open POs; cancelled/closed/fully received excluded.",
+                "inventoryValuation", "Weighted-average posted receipt unit cost * on-hand quantity; missing cost => UNVALUED."));
+        return out;
+    }
+
     private FinanceDtos.InvoiceResponse toResponse(Invoice invoice, String orderNumber) {
         return new FinanceDtos.InvoiceResponse(invoice.getId(), invoice.getInvoiceNumber(),
                 invoice.getSalesOrderId(), orderNumber, invoice.getInvoiceDate(), invoice.getDueDate(),

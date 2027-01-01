@@ -30,6 +30,12 @@ public class FinanceController {
         return service.boundary();
     }
 
+    @GetMapping("/finance/readiness")
+    @Operation(summary = "M8 finance/reporting readiness and known limitations (finance:read)")
+    public java.util.Map<String, Object> readiness() {
+        return service.readiness();
+    }
+
     @PostMapping("/invoices")
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Record an invoice reference for an approved/fulfilled sales order (finance:manage)")

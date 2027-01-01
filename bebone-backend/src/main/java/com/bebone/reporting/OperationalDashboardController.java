@@ -12,9 +12,12 @@ import java.time.LocalDate;
 @Tag(name = "Operational Dashboard", description = "Role-appropriate operational dashboard with M1 KPIs; operational totals are non-statutory")
 public class OperationalDashboardController {
     private final OperationalDashboardService service;
+    private final com.bebone.reporting.finance.FinanceReportingService financeReports;
 
-    public OperationalDashboardController(OperationalDashboardService service) {
+    public OperationalDashboardController(OperationalDashboardService service,
+                                          com.bebone.reporting.finance.FinanceReportingService financeReports) {
         this.service = service;
+        this.financeReports = financeReports;
     }
 
     @GetMapping("/dashboard")
@@ -26,5 +29,16 @@ public class OperationalDashboardController {
         return ResponseEntity.ok()
                 .header("X-BEBONE-Finance-Boundary", "NON_STATUTORY_OPERATIONAL_TOTALS")
                 .body(service.dashboard(from, to, warehouseId));
+    }
+
+    @GetMapping("/dashboard/finance")
+    @Operation(summary = "M8 finance/management dashboard KPIs with explicit definitions and scope")
+    public ResponseEntity<com.bebone.reporting.finance.FinanceReportDtos.DashboardResponse> financeDashboard(
+            @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to,
+            @RequestParam(required = false) Long warehouseId) {
+        return ResponseEntity.ok()
+                .header("X-BEBONE-Finance-Boundary", "NON_STATUTORY_OPERATIONAL_TOTALS")
+                .body(financeReports.dashboard(from, to, warehouseId));
     }
 }
