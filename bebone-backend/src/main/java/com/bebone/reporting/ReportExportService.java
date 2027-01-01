@@ -70,13 +70,17 @@ public class ReportExportService {
         return new ReportTable(filename, headers, rows);
     }
 
-    public ResponseEntity<byte[]> export(String format, String reportName, ReportTable table,
-                                         Map<String, Object> auditSummary) {
+    public byte[] render(String format, String reportName, ReportTable table) {
         if (!isExport(format)) {
             throw new IllegalArgumentException("Unsupported report format: " + format);
         }
+        return "xlsx".equalsIgnoreCase(format) ? writeXlsx(reportName, table) : writeCsv(table);
+    }
+
+    public ResponseEntity<byte[]> export(String format, String reportName, ReportTable table,
+                                         Map<String, Object> auditSummary) {
         boolean xlsx = "xlsx".equalsIgnoreCase(format);
-        byte[] content = xlsx ? writeXlsx(reportName, table) : writeCsv(table);
+        byte[] content = render(format, reportName, table);
         MediaType type = xlsx
                 ? MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
                 : MediaType.parseMediaType("text/csv;charset=UTF-8");
@@ -86,7 +90,7 @@ public class ReportExportService {
         if (auditSummary != null) details.putAll(auditSummary);
         details.put("format", format.toLowerCase());
         details.put("rowCount", table.rows().size());
-        audit.record("REPORT_EXPORT", "REPORT", reportName, "EXPORTED", details);
+        audit.record("REPORT_EXPORT", "REPORT", reportName, "Exported " + reportName, details);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
                 .contentType(type)
