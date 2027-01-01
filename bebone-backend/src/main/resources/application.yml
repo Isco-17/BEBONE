@@ -44,6 +44,12 @@ bebone:
       username: ${BEBONE_BOOTSTRAP_ADMIN_USERNAME:}
       password: ${BEBONE_BOOTSTRAP_ADMIN_PASSWORD:}
       full-name: ${BEBONE_BOOTSTRAP_ADMIN_NAME:System Administrator}
+  realtime:
+    enabled: ${BEBONE_REALTIME_ENABLED:true}
+    sse-timeout-ms: ${BEBONE_REALTIME_SSE_TIMEOUT_MS:300000}
+  exports:
+    poll-interval-ms: ${BEBONE_EXPORT_POLL_INTERVAL_MS:2000}
+    cleanup-interval-ms: ${BEBONE_EXPORT_CLEANUP_INTERVAL_MS:300000}
   procurement:
     operating-currency: ${BEBONE_PROCUREMENT_CURRENCY:UGX}
     tax-rate-percent: ${BEBONE_PROCUREMENT_TAX_RATE:0}
@@ -68,11 +74,15 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       probes:
         enabled: true
+      show-details: never
+  metrics:
+    tags:
+      application: ${spring.application.name}
 
 springdoc:
   api-docs:
