@@ -2,6 +2,7 @@ package com.bebone.inventory;
 
 import com.bebone.audit.AuditService;
 import com.bebone.common.InsufficientStockException;
+import com.bebone.realtime.DomainEventService;
 import com.bebone.security.BeboneUserDetails;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -20,12 +21,14 @@ public class StockLedgerService {
     private final StockMovementRepository movements;
     private final StockBalanceRepository balances;
     private final AuditService auditService;
+    private final DomainEventService domainEvents;
 
     public StockLedgerService(StockMovementRepository movements, StockBalanceRepository balances,
-                              AuditService auditService) {
+                              AuditService auditService, DomainEventService domainEvents) {
         this.movements = movements;
         this.balances = balances;
         this.auditService = auditService;
+        this.domainEvents = domainEvents;
     }
 
     public record BalanceKey(Long productId, Long warehouseId, Long lotId) {
@@ -159,6 +162,14 @@ public class StockLedgerService {
                         "sourceReference", posting.sourceReference() == null ? "" : posting.sourceReference(),
                         "reason", posting.reason() == null ? "" : posting.reason(),
                         "reversalOfId", posting.reversalOfId() == null ? "" : posting.reversalOfId()));
+        domainEvents.publish("STOCK_MOVEMENT_POSTED", "STOCK_MOVEMENT", reference, posting.warehouseId(),
+                posting.movementType() + " posted", Map.of(
+                        "productId", posting.productId(),
+                        "warehouseId", posting.warehouseId(),
+                        "movementType", posting.movementType().name(),
+                        "quantityDelta", posting.quantityDelta().toPlainString(),
+                        "status", posting.status().name(),
+                        "sourceReference", posting.sourceReference() == null ? "" : posting.sourceReference()));
         return movement;
     }
 
