@@ -40,7 +40,7 @@ public abstract class IntegrationTestBase {
     @BeforeEach
     void cleanDatabase() {
         jdbc.execute("""
-                TRUNCATE TABLE distribution_audit_events,
+                TRUNCATE TABLE report_export_jobs, distribution_audit_events,
                     return_case_lines, return_cases,
                     proof_of_delivery, delivery_attempt_lines, delivery_attempts,
                     consignment_lines, consignments,
